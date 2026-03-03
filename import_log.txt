@@ -1,0 +1,6 @@
+--- NEW IMPORT ---
+[12:17:41 PM] 1. Start Import Process
+[12:17:41 PM]    Row 2: Found Old Student by Name+Date (mimi)
+[12:17:41 PM]    Row 3: Found Old Student by Name+Date (moahmed)
+[12:17:41 PM]    Row 4: Found Old Student by Name+Date (hello)
+[12:17:41 PM] Finished. New: 1, Duplicates: 3

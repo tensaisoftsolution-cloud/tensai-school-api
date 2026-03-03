@@ -1,0 +1,976 @@
+const User = require('../models/User');
+const Notification = require('../models/Notification'); // 🌟 THE FIX: IMPORT ADDED HERE!
+const { createLog } = require('./logController');
+const xlsx = require('xlsx');
+const fs = require('fs');
+const path = require('path');
+const mongoose = require('mongoose'); 
+const { archiveStudentFolder } = require('../utils/archiveSystem');
+const sendEmail = require('../utils/sendEmail');
+
+// 🌟 BULLETPROOF SETTINGS LOADER
+let SettingsModel;
+try {
+    SettingsModel = mongoose.models.SecretarySettings || mongoose.models.Settings;
+    if (!SettingsModel) {
+        SettingsModel = require('../models/SecretarySettings');
+    }
+} catch (e1) {
+    try {
+        SettingsModel = require('../models/Settings');
+    } catch (e2) {
+        console.error("⚠️ CRITICAL: Could not load Settings model. Class dropdowns will be empty.");
+    }
+}
+
+const cleanDate = (input) => {
+    if (!input) return "";
+    if (typeof input === 'number') {
+        const date = new Date(Math.round((input - 25569) * 86400 * 1000));
+        return date.toISOString().split('T')[0];
+    }
+    const dateStr = String(input).trim();
+    const dateObj = new Date(dateStr);
+    if (!isNaN(dateObj.getTime())) {
+        return dateObj.toISOString().split('T')[0];
+    }
+    return dateStr;
+};
+
+const getValue = (row, ...candidates) => {
+    const keys = Object.keys(row);
+    for (const candidate of candidates) {
+        let match = keys.find(k => k.trim().toLowerCase() === candidate.trim().toLowerCase());
+        if (!match) {
+            match = keys.find(k => k.trim().toLowerCase().includes(candidate.trim().toLowerCase()));
+        }
+        if (match) return row[match];
+    }
+    return "";
+};
+
+const generateWelcomeEmail = (name, role, email, password, schoolName) => {
+    return `
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
+        <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #4f46e5;">
+            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 24px; text-align: center;">Welcome to ${schoolName}</h2>
+            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
+            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Your account has been successfully registered in our system. Below are your official login credentials to access the <strong>${role} Portal</strong>:</p>
+            
+            <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; border: 1px solid #e2e8f0; text-align: center;">
+                <p style="margin: 0 0 10px 0; color: #334155; font-size: 16px;"><strong>Email (ID):</strong> <span style="color: #2563eb;">${email}</span></p>
+                <p style="margin: 0; color: #334155; font-size: 16px;"><strong>Password:</strong> <span style="font-family: monospace; background: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 1px;">${password}</span></p>
+            </div>
+
+            <div style="background-color: #fffbeb; border-left: 4px solid #f59e0b; padding: 15px; margin-bottom: 25px;">
+                <p style="margin: 0; color: #92400e; font-size: 14px;">⚠️ <strong>Security Notice:</strong> Please change your password immediately upon your first login for account safety.</p>
+            </div>
+            
+            <div style="text-align: center; margin-top: 30px;">
+                <a href="https://tensai-school.com" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 16px; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);">Access Portal Now</a>
+            </div>
+            
+            <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 30px 0;" />
+            <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 0;">This is an automated message from Tensai School ERP. Please do not reply.</p>
+        </div>
+    </div>
+    `;
+};
+
+const fixStudentFolderAndPaths = (studentName, identifier, role, files, existingDirName = null) => {
+    let correctDirName;
+    if (existingDirName) {
+        correctDirName = existingDirName;
+    } else {
+        const safeName = studentName.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
+        correctDirName = `${safeName}_${identifier}_(${role})`;
+    }
+    
+    const correctDirPath = path.join(__dirname, '../uploads', correctDirName);
+    const paths = {};
+
+    if (!fs.existsSync(correctDirPath)) {
+        fs.mkdirSync(correctDirPath, { recursive: true });
+    }
+
+    let fileArray = [];
+    if (Array.isArray(files)) {
+        fileArray = files;
+    } else if (files && typeof files === 'object') {
+        Object.values(files).forEach(arr => {
+            if (Array.isArray(arr)) fileArray = fileArray.concat(arr);
+        });
+    }
+
+    if (fileArray.length > 0) {
+        const safeNameForFile = studentName.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
+
+        fileArray.forEach(file => {
+            const oldPath = file.path; 
+            const fieldName = file.fieldname || 'file';
+            
+            const originalExt = path.extname(file.originalname || oldPath) || '.jpg';
+            const specificFileName = `${safeNameForFile}_${identifier}_${fieldName}${originalExt}`;
+            const newPath = path.join(correctDirPath, specificFileName);
+
+            if (fs.existsSync(oldPath)) {
+                if (oldPath !== newPath) {
+                    if (fs.existsSync(newPath)) fs.unlinkSync(newPath); 
+                    fs.renameSync(oldPath, newPath);
+                }
+                paths[fieldName] = `uploads/${correctDirName}/${specificFileName}`;
+            }
+        });
+
+        try {
+            const firstFile = fileArray[0];
+            const originalDir = path.resolve(path.dirname(firstFile.path)); 
+            const baseUploadsDir = path.resolve(path.join(__dirname, '../uploads'));
+            const resolvedCorrectDir = path.resolve(correctDirPath);
+
+            if (originalDir !== resolvedCorrectDir && originalDir !== baseUploadsDir && originalDir.startsWith(baseUploadsDir)) {
+                if (fs.rmSync) {
+                    fs.rmSync(originalDir, { recursive: true, force: true });
+                } else if (fs.rmdirSync) {
+                    fs.rmdirSync(originalDir, { recursive: true });
+                }
+            }
+        } catch (e) { 
+            console.error("⚠️ Ghost Folder Cleanup Blocked by OS:", e); 
+        }
+    }
+
+    return paths;
+};
+
+const getStudents = async (req, res) => {
+  try {
+    const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
+    const students = await User.find({ schoolId, role: 'student' }).select('-password');
+    res.json(students);
+  } catch (error) { 
+      res.status(500).json({ message: 'Server Error' }); 
+  }
+};
+
+const getStudentById = async (req, res) => {
+    try {
+        const student = await User.findById(req.params.id).select('-password');
+        if (student) {
+            res.json(student);
+        } else {
+            res.status(404).json({ message: 'Student not found' });
+        }
+    } catch (error) { 
+        res.status(500).json({ message: 'Server Error' }); 
+    }
+};
+
+const exportStudents = async (req, res) => {
+  try {
+    const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
+    const students = await User.find({ schoolId, role: 'student' });
+
+    const data = students.map(s => ({
+      "N° Matricule": s.matricule || "", 
+      "Nom (Fr)": s.name, 
+      "Nom (Ar)": s.nameAr,
+      "Date Naissance": s.birthDate ? new Date(s.birthDate).toLocaleDateString('en-CA') : "",
+      "Lieu Naissance": s.birthPlace, 
+      "Wilaya": s.wilayaOfBirth || "", 
+      "Commune": s.communeOfBirth || "",
+      "Sexe": s.gender === 'male' ? 'M' : 'F', 
+      "Adresse": s.address,
+      "Père": s.parentName, 
+      "Mère": s.motherName, 
+      "Niveau": s.academicLevel, 
+      "Classe": s.studentClass
+    }));
+
+    const wb = xlsx.utils.book_new();
+    const ws = xlsx.utils.json_to_sheet(data);
+    xlsx.utils.book_append_sheet(wb, ws, "Students");
+    const buffer = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    
+    res.setHeader('Content-Disposition', 'attachment; filename="Ministry_Export.xlsx"');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(buffer);
+  } catch (error) { 
+      res.status(500).json({ message: "Export Failed" }); 
+  }
+};
+
+const importStudents = async (req, res) => {
+  try {
+    if (!req.file) {
+        return res.status(400).json({ message: "No file uploaded" });
+    }
+    
+    const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
+    const workbook = xlsx.readFile(req.file.path);
+    const sheetName = workbook.SheetNames[0];
+    const rawData = xlsx.utils.sheet_to_json(workbook.Sheets[sheetName]);
+
+    const pendingStudents = [];
+    let duplicateCount = 0;
+
+    for (const row of rawData) {
+      const matricule = String(getValue(row, 'Matricule', 'N°', 'ID', 'Ref') || "").trim();
+      const name = getValue(row, 'Nom', 'Name', 'Prenom'); 
+      const rawDate = getValue(row, 'Date', 'Naissance', 'Birth', 'DOB');
+      const birthDate = cleanDate(rawDate);
+
+      if (!matricule && !name) continue;
+
+      let exists = null;
+      if (matricule) {
+          exists = await User.findOne({ schoolId, matricule: matricule });
+      }
+      if (!exists && !matricule && name && birthDate) {
+          exists = await User.findOne({ schoolId, name: { $regex: new RegExp(`^${name}$`, 'i') }, birthDate: birthDate });
+      }
+
+      if (exists) {
+          duplicateCount++;
+      } else {
+        pendingStudents.push({
+          matricule: matricule, 
+          name: name || "", 
+          nameAr: getValue(row, 'Nom (Ar)', 'Name Ar', 'Arabe') || "",
+          birthDate: birthDate, 
+          birthPlace: getValue(row, 'Lieu', 'Place') || "",
+          wilayaOfBirth: getValue(row, 'Wilaya') || "", 
+          communeOfBirth: getValue(row, 'Commune') || "",
+          gender: String(getValue(row, 'Sexe', 'Gender', 'Sex') || "").toLowerCase().startsWith('m') ? 'male' : 'female',
+          parentName: getValue(row, 'Père', 'Pere', 'Father') || "", 
+          motherName: getValue(row, 'Mère', 'Mere', 'Mother') || "",
+          address: getValue(row, 'Adresse', 'Address') || ""
+        });
+      }
+    }
+
+    fs.unlinkSync(req.file.path);
+    
+    if (pendingStudents.length === 0) {
+        return res.json({ message: `Processed file. 0 new students found (${duplicateCount} already exist).`, data: [] });
+    }
+    res.json({ message: `Found ${pendingStudents.length} new students. Starting Loop...`, data: pendingStudents });
+  } catch (error) {
+    if (req.file && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+    res.status(500).json({ message: "Import Failed" });
+  }
+};
+
+const createStudent = async (req, res) => {
+  try {
+    const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
+    const actorRole = req.user.role === 'director' ? 'Director' : 'Secretary';
+    const schoolName = req.user.schoolName || "Tensai School"; 
+
+    const matricule = req.body.matricule ? req.body.matricule.trim() : null;
+    if (!matricule) {
+        return res.status(400).json({ message: "الرجاء إدخال رقم التسجيل (Matricule) / Registration Number is required." });
+    }
+
+    const studentPassword = req.body.password || '123456';
+    const parentPassword = req.body.parentPassword || '123456';
+    const finalEmail = req.body.email || `${matricule.toLowerCase()}@school.com`;
+
+    const hasFiles = Array.isArray(req.files) ? req.files.length > 0 : (req.files && Object.keys(req.files).length > 0);
+    const fixedPaths = typeof fixStudentFolderAndPaths === 'function' && hasFiles
+        ? fixStudentFolderAndPaths(req.body.name, matricule, 'student', req.files) 
+        : typeof fixStudentFolderAndPaths === 'function' 
+            ? fixStudentFolderAndPaths(req.body.name, matricule, 'student', {}) 
+            : {}; 
+
+    const getPath = (name) => fixedPaths[name] || null;
+
+    let paymentConfig = { structure: 'Monthly', dueDate: 5, isOneTimePayment: false };
+    if (SettingsModel) {
+        const settings = await SettingsModel.findOne({ schoolId });
+        if (settings && settings.paymentConfig) paymentConfig = settings.paymentConfig;
+    }
+
+    const today = new Date();
+    let nextDate = null;
+    if (!paymentConfig.isOneTimePayment) {
+        nextDate = new Date(today.getFullYear(), today.getMonth(), paymentConfig.dueDate);
+        if (today.getDate() > paymentConfig.dueDate) nextDate.setMonth(nextDate.getMonth() + 1);
+    }
+
+    const initialPaid = Number(req.body.amountPaid) || 0;
+    const history = [];
+    if (initialPaid > 0) {
+        history.push({ 
+            amount: initialPaid, 
+            date: new Date(), 
+            note: "Registration / Initial Payment", 
+            collectedBy: req.user.name 
+        });
+    }
+
+    let extraFeesData = [];
+    if (req.body.extraFees) {
+        const rawFees = Array.isArray(req.body.extraFees) ? req.body.extraFees[req.body.extraFees.length - 1] : req.body.extraFees;
+        try { 
+            extraFeesData = JSON.parse(rawFees); 
+        } catch (e) { 
+            extraFeesData = []; 
+        }
+    }
+
+    let parsedClubs = [];
+    if (req.body.clubs) {
+        try {
+            let unescaped = JSON.parse(req.body.clubs);
+            while(typeof unescaped === 'string') unescaped = JSON.parse(unescaped);
+            parsedClubs = Array.isArray(unescaped) ? unescaped : [];
+        } catch(e) { parsedClubs = []; }
+    }
+
+    const paymentObj = {
+        baseFee: Number(req.body.baseFee) || 0, 
+        extraFees: extraFeesData, 
+        totalAmount: Number(req.body.totalAmount) || 0,
+        isPaid: req.body.isPaid === 'true' || req.body.isPaid === true, 
+        amountPaid: initialPaid,
+        structure: paymentConfig.isOneTimePayment ? 'OneTime' : paymentConfig.structure, 
+        nextDueDate: nextDate, 
+        paymentHistory: history
+    };
+
+    const handicapObj = {
+        type: req.body.handicapType || '', 
+        companionName: req.body.handicapCompanion || '',
+        companionPhone: req.body.handicapPhone || '', 
+        companionIdDoc: getPath('handicapIdDoc')
+    };
+
+    const cleanBody = { ...req.body };
+    delete cleanBody.permissions;
+    delete cleanBody.clubs;
+    ['boardingType', 'transportMode', 'bloodGroup', 'visionStatus', 'academicLevel', 'academicStream', 'studentClass'].forEach(field => {
+        if (!cleanBody[field] || cleanBody[field] === "" || cleanBody[field] === "null") {
+            delete cleanBody[field];
+        }
+    });
+
+    let parentId = null;
+    let isNewParent = false;
+    let parentToEmail = null;
+
+    if (req.body.parentEmail) {
+        let parent = await User.findOne({ email: req.body.parentEmail.trim(), role: 'parent', schoolId });
+        if (!parent) {
+            isNewParent = true;
+            parent = await User.create({ 
+                name: req.body.parentName, 
+                nameAr: req.body.parentNameAr, 
+                email: req.body.parentEmail.trim(), 
+                phone: req.body.parentPhone, 
+                password: parentPassword, 
+                role: 'parent', 
+                schoolId, 
+                status: 'Active' 
+            });
+            parentToEmail = parent;
+        }
+        parentId = parent._id;
+    }
+
+    const student = await User.create({
+      ...cleanBody, 
+      email: finalEmail.trim(), 
+      matricule: matricule, 
+      schoolId, 
+      role: 'student', 
+      parentId, 
+      password: studentPassword, 
+      photo: getPath('photo'), 
+      birthCertificate: getPath('birthCertificate'), 
+      schoolCertificate: getPath('schoolCertificate'),
+      medicalDoc: getPath('medicalDoc'), 
+      visionDoc: getPath('visionDoc'), 
+      fatherIdDoc: getPath('fatherIdDoc'), 
+      motherIdDoc: getPath('motherIdDoc'),
+      isHandicapped: req.body.isHandicapped === 'true', 
+      canteenSubscription: req.body.canteenSubscription === 'true',
+      clubs: parsedClubs, 
+      handicapDetails: JSON.stringify(handicapObj), 
+      paymentDetails: paymentObj
+    });
+
+    if(typeof createLog === 'function') {
+        await createLog(schoolId, req.user.name, actorRole, 'Register Student', `Enrolled: ${student.name}`);
+    }
+
+    setTimeout(async () => {
+        if (isNewParent && parentToEmail && parentToEmail.email) {
+            const parentHtml = generateWelcomeEmail(parentToEmail.name, 'Parent', parentToEmail.email, parentPassword, schoolName);
+            try { await sendEmail({ email: parentToEmail.email, subject: `Welcome to ${schoolName} - Parent Portal`, html: parentHtml }); } catch (e) { console.error("Parent Email Failed"); }
+        }
+        
+        if (req.body.email && req.body.email.includes('@')) {
+            const studentHtml = generateWelcomeEmail(student.name, 'Student', req.body.email.trim(), studentPassword, schoolName);
+            try { await sendEmail({ email: req.body.email.trim(), subject: `Welcome to ${schoolName} - Student Portal`, html: studentHtml }); } catch (e) { console.error("Student Email Failed"); }
+        }
+    }, 1000);
+
+    res.status(201).json(student);
+  } catch (error) {
+    let message = "Registration Failed";
+    if (error.code === 11000) {
+        message = `The ${Object.keys(error.keyValue)[0]} "${error.keyValue[Object.keys(error.keyValue)[0]]}" is already in use.`;
+    } else if (error.name === 'ValidationError') {
+        message = Object.values(error.errors).map(val => val.message).join('. ');
+    } else {
+        message = error.message;
+    }
+    res.status(400).json({ message });
+  }
+};
+
+const updateStudent = async (req, res) => {
+    try {
+        const student = await User.findById(req.params.id);
+        
+        if (!student) {
+            return res.status(404).json({ message: 'Student not found' });
+        }
+
+        const updates = { ...req.body };
+        
+        delete updates.permissions; 
+
+        if (updates.password && updates.password.trim() !== "") {
+            student.password = updates.password.trim();
+            await student.save({ validateModifiedOnly: true });
+        }
+        delete updates.password;
+
+        if (updates.email) {
+            updates.email = updates.email.trim().toLowerCase();
+        }
+
+        const gameKeys = [
+            '_id', '__v', 'createdAt', 'updatedAt', 'globalXP', 'gameLevel', 
+            'rank', 'badges', 'quests', 'dailyQuests', 'weeklyQuests', 
+            'monthlyQuests', 'inventory', 'gameSystem', 'points', 'coins', 'gems', 'level', 'xp', 'gamification'
+        ];
+        gameKeys.forEach(field => delete updates[field]);
+
+        const objectFields = ['subscription', 'paymentDetails', 'emergencyContact', 'handicapDetails'];
+        
+        objectFields.forEach(field => {
+            if (updates[field] !== undefined) {
+                if (updates[field] === "" || updates[field] === "null" || updates[field] === "[object Object]") {
+                    delete updates[field];
+                } else if (typeof updates[field] === 'string') {
+                    try { 
+                        updates[field] = JSON.parse(updates[field]); 
+                    } catch (e) { 
+                        delete updates[field]; 
+                    }
+                }
+            }
+        });
+
+        if (updates.clubs) {
+            try {
+                let unescaped = JSON.parse(updates.clubs);
+                while(typeof unescaped === 'string') unescaped = JSON.parse(unescaped);
+                updates.clubs = Array.isArray(unescaped) ? unescaped : [];
+            } catch(e) { updates.clubs = []; }
+        }
+
+        const cleanBool = (val) => {
+            if (val === undefined) return undefined;
+            if (Array.isArray(val)) return val[0] === 'true' || val[0] === true;
+            return val === 'true' || val === true;
+        };
+        
+        if (updates.isHandicapped !== undefined) updates.isHandicapped = cleanBool(updates.isHandicapped);
+        if (updates.canteenSubscription !== undefined) updates.canteenSubscription = cleanBool(updates.canteenSubscription);
+        if (updates.isPaid !== undefined) updates.isPaid = cleanBool(updates.isPaid);
+
+        if (updates.extraFees) {
+            const raw = Array.isArray(updates.extraFees) ? updates.extraFees[0] : updates.extraFees;
+            try {
+                if (typeof raw === 'string') {
+                    updates.extraFees = (raw.includes('][') || raw.includes('],[')) ? [] : JSON.parse(raw);
+                } else {
+                    updates.extraFees = raw;
+                }
+            } catch (e) { 
+                updates.extraFees = []; 
+            }
+        }
+
+        const newEmail = updates.parentEmail ? updates.parentEmail.trim().toLowerCase() : null;
+        const oldEmail = student.parentEmail ? student.parentEmail.trim().toLowerCase() : null;
+
+        let targetParent = null;
+
+        if (student.parentId) {
+            targetParent = await User.findOne({ _id: student.parentId, role: 'parent' });
+        }
+        if (!targetParent && oldEmail) {
+            targetParent = await User.findOne({ email: { $regex: new RegExp(`^${oldEmail}$`, 'i') }, role: 'parent' });
+        }
+        if (!targetParent && newEmail) {
+            targetParent = await User.findOne({ email: { $regex: new RegExp(`^${newEmail}$`, 'i') }, role: 'parent' });
+        }
+
+        if (targetParent) {
+            updates.parentId = targetParent._id;
+            let parentNeedsSave = false;
+
+            if (newEmail && newEmail !== (targetParent.email || "").toLowerCase()) {
+                const collision = await User.findOne({ email: { $regex: new RegExp(`^${newEmail}$`, 'i') }, _id: { $ne: targetParent._id } });
+                if (collision) {
+                    return res.status(400).json({ message: `⛔ Email '${newEmail}' is already registered to another account.` });
+                }
+                targetParent.email = newEmail;
+                parentNeedsSave = true;
+            }
+
+            if (updates.parentName && updates.parentName !== targetParent.name) {
+                targetParent.name = updates.parentName;
+                parentNeedsSave = true;
+            }
+            if (updates.parentPhone && updates.parentPhone !== targetParent.phone) {
+                targetParent.phone = updates.parentPhone;
+                parentNeedsSave = true;
+            }
+
+            if (updates.parentPassword && updates.parentPassword.trim() !== "") {
+                targetParent.password = updates.parentPassword.trim();
+                parentNeedsSave = true;
+            }
+
+            if (parentNeedsSave) {
+                await targetParent.save({ validateModifiedOnly: true }); 
+            }
+
+            delete updates.parentPassword; 
+
+            await User.updateMany(
+                { parentId: targetParent._id, role: 'student' },
+                { $set: { parentEmail: targetParent.email, parentId: targetParent._id } }
+            );
+
+        } else if (newEmail) {
+            const newParent = await User.create({
+                name: updates.parentName || student.parentName || 'Parent',
+                email: newEmail,
+                phone: updates.parentPhone || student.parentPhone || '',
+                password: updates.parentPassword || 'password123',
+                role: 'parent',
+                schoolId: student.schoolId,
+                status: 'Active'
+            });
+            
+            updates.parentId = newParent._id;
+            delete updates.parentPassword;
+
+            if (oldEmail) {
+                await User.updateMany(
+                    { parentEmail: { $regex: new RegExp(`^${oldEmail}$`, 'i') }, role: 'student' },
+                    { $set: { parentEmail: newEmail, parentId: newParent._id } }
+                );
+            }
+        }
+
+        let actualOldDirName = null;
+        const existingFiles = [
+            student.photo, student.birthCertificate, student.schoolCertificate, 
+            student.medicalDoc, student.visionDoc, student.fatherIdDoc, student.motherIdDoc
+        ];
+        
+        for (const fileUrl of existingFiles) {
+            if (fileUrl && typeof fileUrl === 'string') {
+                const parts = fileUrl.replace(/\\/g, '/').split('/');
+                if (parts.length >= 2) {
+                    actualOldDirName = parts[1]; 
+                    break;
+                }
+            }
+        }
+
+        const oldSafeName = student.name.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
+        const oldMatricule = student.matricule || 'ID';
+        
+        const archiveStatuses = [
+            'Graduated', 'Transferred', 'Dropped Out', 'Rejected', 'Expelled', 'Withdrawn',
+            'Diplômé', 'Transféré', 'Abandonné', 'Rejeté', 'Expulsé', 'Retiré',
+            'متخرج', 'محول', 'منقطع', 'مرفوض', 'مطرود', 'منسحب'
+        ];
+
+        const oldStatus = student.status || 'Active';
+        const oldIsArchived = archiveStatuses.includes(oldStatus);
+        const oldSafeStatus = oldIsArchived ? oldStatus.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '') + '_' : '';
+
+        const expectedOldDirName = `${oldSafeStatus}${oldSafeName}_${oldMatricule}_(${student.role || 'student'})`;
+        const finalOldDirName = actualOldDirName || expectedOldDirName;
+        
+        const oldDirPath = path.join(__dirname, '../uploads', finalOldDirName);
+
+        const targetName = updates.name || student.name;
+        const targetMatricule = updates.matricule || student.matricule || 'ID';
+        const newSafeName = targetName.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
+        
+        const targetStatus = updates.status || student.status || 'Active';
+        const isArchived = archiveStatuses.includes(targetStatus);
+        const newSafeStatus = isArchived ? targetStatus.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '') + '_' : '';
+
+        const newDirName = `${newSafeStatus}${newSafeName}_${targetMatricule}_(${student.role || 'student'})`;
+        const newDirPath = path.join(__dirname, '../uploads', newDirName);
+
+        if (oldDirPath !== newDirPath && fs.existsSync(oldDirPath)) {
+            if (!fs.existsSync(newDirPath)) {
+                try {
+                    fs.renameSync(oldDirPath, newDirPath);
+                    const rewritePath = (p) => p ? p.replace(`uploads/${finalOldDirName}`, `uploads/${newDirName}`) : null;
+                    if (student.photo) updates.photo = rewritePath(student.photo);
+                    if (student.birthCertificate) updates.birthCertificate = rewritePath(student.birthCertificate);
+                    if (student.schoolCertificate) updates.schoolCertificate = rewritePath(student.schoolCertificate);
+                    if (student.medicalDoc) updates.medicalDoc = rewritePath(student.medicalDoc);
+                    if (student.visionDoc) updates.visionDoc = rewritePath(student.visionDoc);
+                    if (student.fatherIdDoc) updates.fatherIdDoc = rewritePath(student.fatherIdDoc);
+                    if (student.motherIdDoc) updates.motherIdDoc = rewritePath(student.motherIdDoc);
+                } catch (e) {
+                    console.error("Folder rename failed:", e);
+                }
+            }
+        }
+
+        let fileArray = [];
+        if (Array.isArray(req.files)) {
+            fileArray = req.files;
+        } else if (req.files && typeof req.files === 'object') {
+            Object.values(req.files).forEach(arr => {
+                if (Array.isArray(arr)) fileArray = fileArray.concat(arr);
+            });
+        }
+
+        if (fileArray.length > 0) {
+            fileArray.forEach(file => {
+                const fieldName = file.fieldname; 
+                if (student[fieldName] && typeof student[fieldName] === 'string') {
+                    const oldFileFullPath = path.join(__dirname, '../', student[fieldName]);
+                    if (fs.existsSync(oldFileFullPath)) {
+                        try { fs.unlinkSync(oldFileFullPath); } catch (e) {}
+                    }
+                }
+            });
+
+            const fixedPaths = fixStudentFolderAndPaths(targetName, targetMatricule, student.role || 'student', req.files, newDirName);
+            Object.assign(updates, fixedPaths);
+        }
+
+        const updatedStudent = await User.findByIdAndUpdate(
+            student._id,
+            { $set: updates },
+            { new: true, strict: false } 
+        );
+        
+        res.json(updatedStudent);
+
+    } catch (error) {
+        console.error("Update Error:", error);
+        let message = "Update Failed";
+        if (error.code === 11000) {
+            message = `The ${Object.keys(error.keyValue)[0]} "${error.keyValue[Object.keys(error.keyValue)[0]]}" is already in use by another student.`;
+        } else if (error.name === 'ValidationError') {
+            message = Object.values(error.errors).map(val => val.message).join('. ');
+        } else {
+            message = error.message;
+        }
+
+        res.status(400).json({ message });
+    }
+};
+
+const deleteStudent = async (req, res) => {
+  try {
+    const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
+    const student = await User.findOne({ _id: req.params.id, schoolId });
+    
+    if (student) {
+      const anyFileRef = student.photo || student.birthCertificate || student.schoolCertificate || student.medicalDoc;
+      if (anyFileRef && typeof anyFileRef === 'string') {
+          const parts = anyFileRef.replace(/\\/g, '/').split('/');
+          if (parts.length >= 2) {
+              const dirToDelete = path.join(__dirname, '../uploads', parts[1]);
+              if (fs.existsSync(dirToDelete)) {
+                  try {
+                      if (fs.rmSync) {
+                          fs.rmSync(dirToDelete, { recursive: true, force: true });
+                      } else {
+                          fs.rmdirSync(dirToDelete, { recursive: true });
+                      }
+                  } catch (e) {
+                      console.error("Could not delete student folder:", e);
+                  }
+              }
+          }
+      }
+
+      await student.deleteOne();
+      res.json({ message: 'Student removed and all associated files deleted.' });
+    } else {
+      res.status(404).json({ message: 'Student not found' });
+    }
+  } catch (error) { 
+      res.status(500).json({ message: 'Server Error' }); 
+  }
+};
+
+const getPublicSettings = async (req, res) => {
+    try {
+        if (!SettingsModel) {
+            return res.json({ educationLevels: [] });
+        }
+        const query = req.query.schoolId ? { schoolId: req.query.schoolId } : {};
+        const settings = await SettingsModel.findOne(query);
+        
+        if (!settings) {
+            return res.json({ educationLevels: [] });
+        }
+        res.json(settings); 
+    } catch (error) { 
+        res.status(500).json({ message: error.message }); 
+    }
+};
+
+const getPublicSchools = async (req, res) => {
+    try {
+        const schools = await User.find({ role: 'director' })
+            .select('_id schoolName name schoolLogo schoolWilaya schoolAddress schoolPhone schoolColor photo isActive');
+        
+        res.json(schools);
+    } catch (error) {
+        res.status(500).json({ message: "Failed to fetch schools" });
+    }
+};
+
+const publicApply = async (req, res) => {
+  try {
+    if (req.body.fax) {
+        return res.status(400).json({ message: "System Security: Spam detected." });
+    }
+
+    const files = req.files || [];
+    const getPath = (fieldname) => {
+        const file = files.find(f => f.fieldname === fieldname);
+        return file ? file.path.replace(/\\/g, "/") : null; 
+    };
+
+    const schoolId = req.body.schoolId || null;
+
+    if (!schoolId) {
+        return res.status(400).json({ message: "System Error: No School Selected" });
+    }
+
+    const exists = await User.findOne({ 
+        schoolId, 
+        $or: [{ email: req.body.parentEmail.trim() }, { phone: req.body.parentPhone }] 
+    });
+
+    if (exists) {
+        return res.status(400).json({ message: "Application already exists for this email/phone." });
+    }
+
+    const tempMatricule = "APP" + Math.floor(100000 + Math.random() * 900000);
+    const safeName = (req.body.name || "").trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
+    const expectedDirName = `Pending_${safeName}_${tempMatricule}_(student)`;
+
+    let fileArray = [];
+    if (Array.isArray(req.files)) {
+        fileArray = req.files;
+    } else if (req.files && typeof req.files === 'object') {
+        Object.values(req.files).forEach(arr => {
+            if (Array.isArray(arr)) fileArray = fileArray.concat(arr);
+        });
+    }
+
+    const fixedPaths = typeof fixStudentFolderAndPaths === 'function' && fileArray.length > 0
+        ? fixStudentFolderAndPaths(req.body.name, tempMatricule, 'student', req.files, expectedDirName)
+        : typeof fixStudentFolderAndPaths === 'function'
+            ? fixStudentFolderAndPaths(req.body.name, tempMatricule, 'student', {}, expectedDirName)
+            : {}; 
+
+    const getPathSecured = (name) => fixedPaths[name] || null;
+
+    const applicant = await User.create({
+        firstNameEn: req.body.firstNameEn,
+        lastNameEn: req.body.lastNameEn,
+        firstNameAr: req.body.firstNameAr,
+        lastNameAr: req.body.lastNameAr,
+        name: req.body.name || `${req.body.firstNameEn || ''} ${req.body.lastNameEn || ''}`.trim() || 'New Student', 
+        nameAr: req.body.nameAr || `${req.body.firstNameAr || ''} ${req.body.lastNameAr || ''}`.trim(), 
+        gender: req.body.gender, 
+        birthDate: req.body.birthDate,
+        wilayaOfBirth: req.body.wilayaOfBirth, 
+        communeOfBirth: req.body.communeOfBirth, 
+        desiredYear: req.body.desiredYear,
+        transferReason: req.body.transferReason, 
+        academicLevel: req.body.academicLevel, 
+        academicStream: req.body.academicStream,
+        studentClass: req.body.studentClass, 
+        parentName: req.body.parentName, 
+        motherName: req.body.motherName,
+        familyStatus: req.body.familyStatus, 
+        legalGuardian: req.body.legalGuardian, 
+        parentPhone: req.body.parentPhone,
+        email: req.body.parentEmail.trim(), 
+        role: 'student', 
+        status: 'Pending', 
+        matricule: tempMatricule,
+        schoolId: schoolId, 
+        password: 'guest_application',
+        photo: getPathSecured('photo'), 
+        birthCertificate: getPathSecured('birthCertificate'), 
+        schoolCertificate: getPathSecured('schoolCertificate')
+    });
+
+    // 🌟 THE MISSING NOTIFICATION: Alert the Secretary!
+    try {
+        await Notification.create({
+            title: "🔔 طلب تسجيل جديد / New Admission Request",
+            message: `تم استلام طلب تسجيل جديد للتلميذ: ${applicant.nameAr || applicant.name}. يرجى مراجعة قائمة طلبات التسجيل.`,
+            type: "info",
+            targetAudience: "secretarys", // This will perfectly target anyone with the 'secretary' role
+            sender: "System ERP",
+            isReadBy: []
+        });
+    } catch (notifErr) {
+        console.error("Admission Notification Error:", notifErr);
+    }
+
+    res.status(201).json({ message: "Application Received", id: applicant._id });
+  } catch (error) { 
+      res.status(500).json({ message: "Application Failed: " + error.message }); 
+  }
+};
+
+const notifyPayment = async (req, res) => {
+  try {
+    const student = await User.findById(req.params.id);
+    if (!student) {
+        return res.status(404).json({ message: "Student not found" });
+    }
+    
+    if (!student.parentEmail) {
+        return res.status(400).json({ message: "No Parent Email found for this student." });
+    }
+
+    const totalAmount = student.paymentDetails?.totalAmount || 0;
+    const amountPaid = student.paymentDetails?.amountPaid || 0;
+    const dueAmount = totalAmount - amountPaid;
+
+    if (dueAmount <= 0) {
+        return res.status(400).json({ message: "No pending balance for this student." });
+    }
+
+    const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
+    const schoolName = req.user.schoolName || "Tensai School ERP";
+    const studentNameAr = student.nameAr || student.name; 
+
+    const htmlContent = `
+        <div style="font-family: Arial, sans-serif; text-align: center; padding: 30px; background-color: #f8fafc; border-radius: 10px;">
+            <div style="background-color: white; padding: 30px; border-radius: 10px; border-top: 5px solid #ea580c; box-shadow: 0 4px 6px rgba(0,0,0,0.05); max-width: 500px; margin: 0 auto;">
+                <h2 style="color: #1e1b4b; margin-bottom: 5px;">${schoolName}</h2>
+                <h3 style="color: #ea580c; margin-top: 0;">تذكير بدفع الرسوم / Payment Reminder</h3>
+                
+                <p style="font-size: 16px; color: #334155; line-height: 1.6; font-weight: bold; margin-top: 20px;">
+                    نعلمكم أن رسوم التلميذ <strong>${studentNameAr}</strong> غير مسددة بالكامل.
+                    <br/>
+                    Please be informed that the fees for <strong>${student.name}</strong> are pending.
+                </p>
+                
+                <div style="background-color: #fff7ed; border: 1px solid #fed7aa; padding: 15px; border-radius: 8px; margin: 20px 0;">
+                    <p style="margin: 0; font-size: 18px; color: #c2410c;">
+                        <strong>المبلغ المتبقي / Balance Due:</strong><br/>
+                        <span style="font-size: 24px; font-family: monospace; font-weight: 900;">${dueAmount.toLocaleString()} DA</span>
+                    </p>
+                </div>
+
+                <p style="font-size: 14px; color: #475569;">
+                    يرجى التقرب من الإدارة لتسوية الوضعية في أقرب وقت.<br/>
+                    Please visit the administration to settle the balance.
+                </p>
+
+                <hr style="margin: 30px 0 20px 0; border: none; border-top: 1px solid #e2e8f0;" />
+                <p style="font-size: 12px; color: #94a3b8; margin: 0;">نشكركم على تفهمكم.<br/>Thank you for your cooperation.</p>
+            </div>
+        </div>
+    `;
+
+    try {
+        await sendEmail({
+            email: student.parentEmail,
+            subject: `تذكير بدفع الرسوم / Payment Reminder - ${schoolName}`,
+            html: htmlContent
+        });
+
+        await createLog(schoolId, req.user.name, req.user.role === 'director' ? 'Director' : 'Secretary', 'Payment Reminder', `Sent Email to ${student.name}'s parent.`);
+
+        res.json({ message: "Email reminder sent successfully!" });
+    } catch (emailErr) {
+        console.error("Email sending failed:", emailErr);
+        res.status(500).json({ message: "Failed to send the email. Please check your server email configuration." });
+    }
+
+  } catch (error) { 
+      console.error(error);
+      res.status(500).json({ message: "Server Error" }); 
+  }
+};
+
+const notifyMissingDocuments = async (req, res) => {
+    try {
+        const { studentId, message } = req.body;
+        
+        const student = await User.findById(studentId);
+        
+        if (!student || !student.parentEmail) {
+            return res.status(404).json({ message: "Parent email is missing from the application." });
+        }
+
+        try {
+            await sendEmail({
+                email: student.parentEmail, 
+                subject: req.body.subject || "تنبيه - Tensai School / System Alert",
+                message: message,
+                html: `
+                    <div style="font-family: Arial, sans-serif; text-align: center; padding: 30px; background-color: #f8fafc; border-radius: 10px;">
+                        <div style="background-color: white; padding: 20px; border-radius: 10px; border-top: 5px solid #ea580c; box-shadow: 0 4px 6px rgba(0,0,0,0.05); max-width: 500px; margin: 0 auto;">
+                            <h2 style="color: #1e1b4b; margin-bottom: 5px;">Tensai School ERP</h2>
+                            
+                            <h3 style="color: #ea580c; margin-top: 0;">${req.body.htmlTitle || 'تنبيه / Alert'}</h3>
+                            
+                            <p style="font-size: 16px; color: #334155; line-height: 1.6; font-weight: bold;">${message}</p>
+                            <hr style="margin: 20px 0; border: none; border-top: 1px solid #e2e8f0;" />
+                            <p style="font-size: 12px; color: #94a3b8;">نشكركم على تفهمكم.<br/>Thank you for your cooperation.</p>
+                        </div>
+                    </div>
+                `
+            });
+            
+            res.json({ success: true, message: "Email Sent Successfully" });
+        } catch (emailErr) {
+            console.error("Email sending failed:", emailErr);
+            res.status(500).json({ message: "Failed to send the email. Please check your server email configuration." });
+        }
+
+    } catch (error) { 
+        console.error(error);
+        res.status(500).json({ message: "Server Error" }); 
+    }
+};
+
+module.exports = { 
+    getStudents, createStudent, updateStudent, deleteStudent, importStudents, 
+    exportStudents, getStudentById, publicApply, getPublicSettings, getPublicSchools, notifyPayment, notifyMissingDocuments
+};
