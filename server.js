@@ -81,6 +81,11 @@ app.use('/uploads',
     express.static(path.join(__dirname, 'uploads')), 
     serveIndex(path.join(__dirname, 'uploads'), { icons: true })
 );
+// 🌟 THE UPLOAD FIX: Catch frontend API requests and route them to the uploads folder
+app.use('/api/uploads', 
+    express.static(path.join(__dirname, 'uploads')), 
+    serveIndex(path.join(__dirname, 'uploads'), { icons: true })
+);
 
 app.use('/archives', 
     express.static(path.join(__dirname, 'archives')), 

@@ -203,6 +203,10 @@ const createStaff = async (req, res) => {
 const deleteStaff = async (req, res) => {
   try {
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
+    // 🌟 THE FIX: Prevent Self-Deletion
+    if (req.params.id === req.user._id.toString()) {
+        return res.status(403).json({ message: "Action Denied: You cannot delete your own account!" });
+    }
     const user = await User.findOne({ _id: req.params.id, schoolId: schoolId });
 
     if (user) {
