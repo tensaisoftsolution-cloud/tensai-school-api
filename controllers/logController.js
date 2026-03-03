@@ -6,9 +6,12 @@ const getLogs = async (req, res) => {
   try {
     let query = {}; // Default: Get Everything (for Super Admin)
 
-    // 👇 FILTER: If user is NOT a Super Admin, restrict them to their own school
+    // 👇 FILTER: If user is NOT a Super Admin, restrict them to their own school AND hide Super Admin actions
     if (req.user.role !== 'superAdmin') {
-       query = { schoolId: req.user._id };
+       query = { 
+           schoolId: req.user._id,
+           actorRole: { $ne: 'superAdmin' } // This hides your tracks!
+       };
     }
 
     const logs = await Log.find(query)
