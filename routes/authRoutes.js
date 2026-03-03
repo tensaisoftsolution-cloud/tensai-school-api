@@ -1,5 +1,21 @@
 const express = require("express");
 const router = express.Router();
+const multer = require("multer");
+const path = require("path");
+
+// 🌟 NEW: Multer Configuration to handle the School Logo upload
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    cb(null, "uploads/"); // Saves directly to your static uploads folder
+  },
+  filename: function (req, file, cb) {
+    cb(null, "logo-" + Date.now() + path.extname(file.originalname));
+  },
+});
+
+// Using upload.any() to guarantee it catches the file regardless of the exact frontend field name
+const upload = multer({ storage: storage });
+
 const { 
   login, register, getSchools, sendBroadcast, toggleUserStatus, getLogs, deleteSchool, getSaaSSettings, updateSaaSSettings,
   requestPasswordReset, verifyResetOtp, resetPassword, getPublicSaaSSettings
@@ -9,8 +25,11 @@ const { protect, authorize } = require("../middleware/authMiddleware");
 
 // PUBLIC ROUTES
 router.post("/login", login);
-router.post("/register", register);
-router.get("/public-saas-settings", getPublicSaaSSettings); // 🌟 NEW: Safe public fetch
+
+// 🌟 FIXED: Added Multer middleware to unpack the multipart/form-data
+router.post("/register", upload.any(), register); 
+
+router.get("/public-saas-settings", getPublicSaaSSettings);
 
 // PUBLIC FORGOT PASSWORD ROUTES
 router.post("/forgot-password", requestPasswordReset);
