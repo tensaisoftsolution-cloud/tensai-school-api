@@ -162,10 +162,10 @@ const sendMessage = async (req, res) => {
         const { recipientId, text } = req.body;
         const senderName = req.user.name;
 
-        // 🌟 NEW: Capture the image path if multer processed a file!
+        // 🌟 FIXED: Removed leading slash so it matches your other uploads perfectly!
         let imagePath = null;
         if (req.file) {
-            imagePath = `/uploads/${req.file.filename}`;
+            imagePath = `uploads/${req.file.filename}`;
         }
 
         // Prevent sending absolute ghost messages
@@ -228,10 +228,10 @@ const broadcastMessage = async (req, res) => {
         const schoolId = req.user.schoolId;
         const senderName = req.user.name;
 
-        // 🌟 NEW: Capture the image path if an image is broadcasted!
+        // 🌟 FIXED: Removed leading slash so it matches your other uploads perfectly!
         let imagePath = null;
         if (req.file) {
-            imagePath = `/uploads/${req.file.filename}`;
+            imagePath = `uploads/${req.file.filename}`;
         }
 
         if (!text && !imagePath) {
