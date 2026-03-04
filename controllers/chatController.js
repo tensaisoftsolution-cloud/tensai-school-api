@@ -178,14 +178,19 @@ const sendMessage = async (req, res) => {
             sender: req.user._id,
             recipient: recipientId,
             text: text || "",
-            image: imagePath // 🌟 Save the image path
+            image: imagePath 
         });
 		
-		await sendStandardPush(
-            recipientId, 
-            `New Message from ${req.user.name}`, // Title: Sender's name
-            text                                 // Body: The actual message content
-        );
+        // 🌟 THE FIX: Wrap Firebase in a safety net so it doesn't crash the web notifications!
+        try {
+            await sendStandardPush(
+                recipientId, 
+                `New Message from ${req.user.name}`, 
+                text                                 
+            );
+        } catch (pushErr) {
+            console.log("Firebase Push skipped: User might not have a mobile token yet.");
+        }
 
         // 🌟 ANTI-SPAM LOGIC
         const recipient = await User.findById(recipientId).lean();
