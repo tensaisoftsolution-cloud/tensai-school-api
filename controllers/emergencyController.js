@@ -77,7 +77,7 @@ const sendEmergencyAlert = async (req, res) => {
         io.emit('play_siren', { 
             message: message, 
             title: title ,
-			senderId: senderId
+			senderId: senderId.toString()
         });
         console.log("6. 📢 Web siren signal broadcasted!");
 
