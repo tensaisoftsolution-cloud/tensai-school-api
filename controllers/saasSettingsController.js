@@ -1,93 +1,79 @@
 const SaaSSettings = require('../models/SaaSSettings');
-// 🌟 1. IMPORT THE INVISIBLE INTERCEPTOR
 const { autoTranslateObject } = require('../utils/translator');
 
-// @desc    Get SaaS Settings (Subscription Plans)
-// @route   GET /api/auth/saas-settings
 const getSaaSSettings = async (req, res) => {
   try {
     let settings = await SaaSSettings.findOne({});
-    
-    if (!settings) {
-      settings = await SaaSSettings.create({ plans: [] });
-    }
-    
+    if (!settings) { settings = await SaaSSettings.create({ plans: [] }); }
     res.json(settings);
-  } catch (error) {
-    res.status(500).json({ message: 'Server Error' });
-  }
+  } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
-// @desc    Update SaaS Settings (Subscription Plans)
-// @route   PUT /api/auth/saas-settings
 const updateSaaSSettings = async (req, res) => {
-  try {
-    let { plans } = req.body;
-
-    // 🌟 2. THE MAGIC: INTERCEPT PLANS BEFORE SAVING
-    if (plans && Array.isArray(plans)) {
-        console.log("🚀 Intercepting Subscription Plans for Translation...");
-        
-        for (let i = 0; i < plans.length; i++) {
-            let plan = plans[i];
-
-            // A. Translate Plan Name
-            if (typeof plan.name === 'string') {
-                plan.name = await autoTranslateObject(plan.name);
-            }
-
-            // B. Translate Every Feature
-            if (plan.features && Array.isArray(plan.features)) {
-                for (let j = 0; j < plan.features.length; j++) {
-                    if (typeof plan.features[j] === 'string') {
-                        plan.features[j] = await autoTranslateObject(plan.features[j]);
+    // Keeping this here just in case the frontend ever uses the right route!
+    try {
+        let { plans } = req.body;
+        if (plans && Array.isArray(plans)) {
+            for (let i = 0; i < plans.length; i++) {
+                if (typeof plans[i].name === 'string') plans[i].name = await autoTranslateObject(plans[i].name);
+                if (plans[i].features && Array.isArray(plans[i].features)) {
+                    for (let j = 0; j < plans[i].features.length; j++) {
+                        if (typeof plans[i].features[j] === 'string') plans[i].features[j] = await autoTranslateObject(plans[i].features[j]);
                     }
                 }
             }
         }
-        console.log("✅ Plan Translation Complete!");
-    }
-
-    let settings = await SaaSSettings.findOne({});
-    
-    if (!settings) {
-      settings = new SaaSSettings({ plans });
-    } else {
-      settings.plans = plans;
-    }
-
-    const updatedSettings = await settings.save();
-    res.json(updatedSettings);
-  } catch (error) {
-    res.status(500).json({ message: 'Server Error' });
-  }
+        let settings = await SaaSSettings.findOne({});
+        if (!settings) settings = new SaaSSettings({ plans });
+        else settings.plans = plans;
+        
+        const updatedSettings = await settings.save();
+        res.json(updatedSettings);
+    } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
 // @desc    Update SaaS Global Branding (Super Admin)
-// @route   PUT /api/auth/saas-settings/branding
 const updateSaaSBranding = async (req, res) => {
     try {
-        console.log("--- 🌟 SUPER ADMIN BRANDING SAVE TRIGGERED ---");
+        console.log("--- 🌟 SUPER ADMIN SAVE TRIGGERED ---");
         
         let settings = await SaaSSettings.findOne({});
-        
-        // Create if missing
-        if (!settings) {
-            settings = new SaaSSettings({ plans: [] });
-        }
+        if (!settings) { settings = new SaaSSettings({ plans: [] }); }
 
-        // 🌟 3. THE MAGIC: INTERCEPT PLATFORM NAME
+        // 1. BRANDING TRANSLATION
         if (req.body.platformName) {
             let translatedName = await autoTranslateObject(req.body.platformName);
-            // We stringify the translated object safely so Mongoose doesn't crash!
             settings.platformName = typeof translatedName === 'object' ? JSON.stringify(translatedName) : translatedName;
         }
 
         if (req.body.platformColor) settings.platformColor = req.body.platformColor;
-        
-        // Save the uploaded logo file path
-        if (req.file && req.file.path) {
-            settings.platformLogo = req.file.path.replace(/\\/g, '/');
+        if (req.file && req.file.path) { settings.platformLogo = req.file.path.replace(/\\/g, '/'); }
+
+        // 🌟 2. THE SNEAKY PLANS FIX: Catch the plans even if they arrive at the wrong endpoint!
+        let incomingPlans = req.body.plans;
+
+        // Because of the logo upload, the frontend might send the plans array as a JSON string. We parse it safely!
+        if (typeof incomingPlans === 'string') {
+            try { incomingPlans = JSON.parse(incomingPlans); } catch(e) { incomingPlans = null; }
+        }
+
+        if (incomingPlans && Array.isArray(incomingPlans)) {
+            console.log("🚀 Sneaky Interception: Translating Plans...");
+            
+            for (let i = 0; i < incomingPlans.length; i++) {
+                let plan = incomingPlans[i];
+                if (typeof plan.name === 'string') plan.name = await autoTranslateObject(plan.name);
+                
+                if (plan.features && Array.isArray(plan.features)) {
+                    for (let j = 0; j < plan.features.length; j++) {
+                        if (typeof plan.features[j] === 'string') {
+                            plan.features[j] = await autoTranslateObject(plan.features[j]);
+                        }
+                    }
+                }
+            }
+            settings.plans = incomingPlans;
+            console.log("✅ Plans Translated and Saved!");
         }
 
         const updatedSettings = await settings.save();
@@ -96,13 +82,9 @@ const updateSaaSBranding = async (req, res) => {
         res.json(updatedSettings);
 
     } catch (error) {
-        console.error("🔥 SAAS BRANDING CRASH:", error);
+        console.error("🔥 SAAS SAVE CRASH:", error);
         res.status(500).json({ message: error.message || 'Server Error' });
     }
 };
 
-module.exports = { 
-    getSaaSSettings, 
-    updateSaaSSettings, 
-    updateSaaSBranding 
-};
+module.exports = { getSaaSSettings, updateSaaSSettings, updateSaaSBranding };
