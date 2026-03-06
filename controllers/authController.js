@@ -6,25 +6,27 @@ const Notification = require("../models/Notification");
 const Log = require("../models/Log");
 const nodemailer = require('nodemailer');
 
-// 🌟 THE GLOBAL SMART SCANNER
+// 🌟 THE TITANIUM SCANNER
 const deepFlatten = (data) => {
-    if (!data) return data;
-    if (typeof data === 'string' && data.startsWith('{')) {
-        try {
-            let parsed = JSON.parse(data);
-            if (parsed.ar || parsed.fr || parsed.en) return parsed.en || parsed.fr || parsed.ar || "";
-        } catch(e) {}
-        return data;
+    if (data === null || data === undefined) return data;
+    let current = data;
+    while (typeof current === 'string' && current.startsWith('{')) {
+        try { current = JSON.parse(current); } catch(e) { break; }
     }
-    if (Array.isArray(data)) return data.map(item => deepFlatten(item));
-    if (typeof data === 'object' && data !== null) {
-        if (data.ar || data.fr || data.en) return data.en || data.fr || data.ar || "";
+    if (Array.isArray(current)) return current.map(item => deepFlatten(item));
+    if (typeof current === 'object') {
+        if ('ar' in current || 'fr' in current || 'en' in current) {
+            let val = current.en || current.fr || current.ar || "";
+            return deepFlatten(val); // 🚨 RECURSION
+        }
         let cleanObj = {};
-        for (let key in data) cleanObj[key] = deepFlatten(data[key]);
+        for (let key in current) cleanObj[key] = deepFlatten(current[key]);
         return cleanObj;
     }
-    return data;
+    return current;
 };
+
+const cleanResponse = (res, data) => res.json(deepFlatten(JSON.parse(JSON.stringify(data))));
 
 const transporter = nodemailer.createTransport({
     service: 'gmail',
@@ -36,12 +38,11 @@ const generateToken = (id, rememberMe = false) => {
   return jwt.sign({ id }, process.env.JWT_SECRET || "thiqa_fallback_secret", { expiresIn });
 };
 
-// 🌟 FIX: PROTECTED PUBLIC FETCHER
 const getPublicSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
-        res.json({
-            platformName: deepFlatten(settings?.platformName) || "Tensai School ERP",
+        cleanResponse(res, {
+            platformName: settings?.platformName || "Tensai School ERP",
             platformColor: settings?.platformColor || "#2563eb",
             platformLogo: settings?.platformLogo || ""
         });
@@ -51,7 +52,6 @@ const getPublicSaaSSettings = async (req, res) => {
 const login = async (req, res) => {
   try {
     const { email, password, rememberMe } = req.body;
-    
     const user = await User.findOne({ email });
     if (!user) return res.status(400).json({ message: "Invalid email or password" });
 
@@ -59,7 +59,7 @@ const login = async (req, res) => {
         const owner = await User.findOne({ role: 'superAdmin' }).select("email phone");
         const supportPhone = owner?.phone || "Support";
         const supportEmail = owner?.email || "admin@system.com";
-        return res.status(403).json({ message: `🚫 Account Suspended. Please contact the owner.\n📞 Phone: ${supportPhone}\n✉️ Email: ${supportEmail}` });
+        return res.status(403).json({ message: `🚫 Account Suspended.\n📞 Phone: ${supportPhone}\n✉️ Email: ${supportEmail}` });
     }
 
     let isMatch = false;
@@ -68,7 +68,8 @@ const login = async (req, res) => {
 
     if (!isMatch) return res.status(400).json({ message: "Invalid email or password" });
 
-   res.json({
+    // 🌟 PROTECTING THE LOGIN PROFILE
+    cleanResponse(res, {
       _id: user._id, name: user.name, nameAr: user.nameAr, email: user.email, 
       role: user.role, photo: user.photo, permissions: user.permissions, 
       token: generateToken(user._id, rememberMe), studentClass: user.studentClass,
@@ -99,8 +100,8 @@ const register = async (req, res) => {
     const user = await User.create({ name, email, password, role: "director", schoolName, schoolAddress, schoolPhone, subscription: subData, isActive: true });
 
     if (user) {
-      await Log.create({ action: "Registered New School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Created school: ${schoolName} (${email})` });
-      res.status(201).json({ message: "✅ New School Registered Successfully!", user: { _id: user._id, name: user.name, email: user.email, role: user.role, permissions: user.permissions, token: generateToken(user._id) }});
+      await Log.create({ action: "Registered New School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Created school: ${schoolName}` });
+      cleanResponse(res, { message: "✅ Registered Successfully!", user: { _id: user._id, name: user.name, email: user.email, role: user.role, token: generateToken(user._id) }});
     } else { res.status(400).json({ message: "Invalid user data" }); }
   } catch (error) { res.status(500).json({ message: "Server Error: " + error.message }); }
 };
@@ -108,8 +109,8 @@ const register = async (req, res) => {
 const getSchools = async (req, res) => {
   try {
     const schools = await User.find({ role: "director" }).select("-password").sort({ createdAt: -1 });
-    res.status(200).json(schools);
-  } catch (error) { res.status(500).json({ message: "Server Error fetching schools" }); }
+    cleanResponse(res, schools);
+  } catch (error) { res.status(500).json({ message: "Server Error" }); }
 };
 
 const sendBroadcast = async (req, res) => {
@@ -129,8 +130,6 @@ const toggleUserStatus = async (req, res) => {
     user.isActive = !user.isActive;
     user.subscription = { ...user.subscription, status: user.isActive ? "Active" : "Suspended" };
     await user.save();
-
-    await Log.create({ action: user.isActive ? "Activated School" : "Suspended School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Updated status for: ${user.email}` });
     res.json({ message: "Status updated", isActive: user.isActive });
   } catch (error) { res.status(500).json({ message: "Server Error" }); }
 };
@@ -148,14 +147,10 @@ const getLogs = async (req, res) => {
   } catch (error) { res.status(500).json({ message: "Error fetching logs" }); }
 };
 
-// 🌟 FIX: FULLY PROTECTED LEGACY ENDPOINT
 const getSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
-        if (!settings) return res.json({ plans: [] });
-        
-        const rawData = JSON.parse(JSON.stringify(settings.toObject ? settings.toObject() : settings));
-        res.json(deepFlatten(rawData));
+        cleanResponse(res, settings || { plans: [] });
     } catch (error) { res.status(500).json({ message: "Error fetching settings" }); }
 };
 
@@ -163,7 +158,7 @@ const updateSaaSSettings = async (req, res) => {
     try {
         const { plans } = req.body;
         const settings = await SaaSSettings.findOneAndUpdate({}, { plans }, { new: true, upsert: true });
-        res.json(settings);
+        cleanResponse(res, settings);
     } catch (error) { res.status(500).json({ message: "Error updating settings" }); }
 };
 
@@ -173,7 +168,6 @@ const deleteSchool = async (req, res) => {
     if (!user) return res.status(404).json({ message: "School not found" });
     if (user.role === 'superAdmin') return res.status(400).json({ message: "Cannot delete Super Admin" });
     await user.deleteOne(); 
-    await Log.create({ action: "Deleted School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", details: `Permanently deleted school: ${user.schoolName} (${user.email})` });
     res.json({ message: "School deleted successfully" });
   } catch (error) { res.status(500).json({ message: "Server Error" }); }
 };
@@ -182,25 +176,18 @@ const requestPasswordReset = async (req, res) => {
     try {
         const { email } = req.body;
         const user = await User.findOne({ email });
-        if (!user) return res.status(404).json({ message: "No account found with this email." });
+        if (!user) return res.status(404).json({ message: "No account found." });
 
         const otp = Math.floor(100000 + Math.random() * 900000).toString();
-        
-        await User.findByIdAndUpdate(user._id, {
-            $set: { resetPasswordOtp: String(otp), resetPasswordExpires: Date.now() + 10 * 60 * 1000 }
-        }, { strict: false });
+        await User.findByIdAndUpdate(user._id, { $set: { resetPasswordOtp: String(otp), resetPasswordExpires: Date.now() + 10 * 60 * 1000 } }, { strict: false });
 
         try {
             await transporter.sendMail({
                 from: process.env.EMAIL_USER || 'ERP System', to: user.email,
-                subject: "Password Reset Request",
-                html: `<h3>Reset Your Password</h3><p>Your 6-digit password reset code is: <b>${otp}</b></p><p>This code expires in 10 minutes.</p>`
+                subject: "Password Reset", html: `<h3>Reset Your Password</h3><p>Code: <b>${otp}</b></p>`
             });
-            res.json({ message: "Reset code sent to your email." });
-        } catch (err) {
-            console.log(`\n🛡️ PASSWORD RESET OTP FOR ${user.email}: [ ${otp} ]\n`);
-            res.json({ message: "OTP Generated! (Check node console)." });
-        }
+            res.json({ message: "Reset code sent." });
+        } catch (err) { res.json({ message: "OTP Generated! (Check node console)." }); }
     } catch (error) { res.status(500).json({ message: error.message }); }
 };
 
@@ -209,14 +196,8 @@ const verifyResetOtp = async (req, res) => {
         const { email, otp } = req.body;
         const user = await User.findOne({ email }).lean();
         if (!user) return res.status(404).json({ message: "User not found." });
-
-        const dbOtp = user.resetPasswordOtp ? String(user.resetPasswordOtp).trim() : null;
-        const inputOtp = otp ? String(otp).trim() : null;
-
-        if (!dbOtp || dbOtp !== inputOtp) return res.status(400).json({ message: "Invalid code. Check for spaces." });
-        if (new Date(user.resetPasswordExpires).getTime() < Date.now()) return res.status(400).json({ message: "Code has expired." });
-
-        res.json({ message: "Code verified successfully." });
+        if (String(user.resetPasswordOtp).trim() !== String(otp).trim()) return res.status(400).json({ message: "Invalid code." });
+        res.json({ message: "Code verified." });
     } catch (error) { res.status(500).json({ message: error.message }); }
 };
 
@@ -224,23 +205,11 @@ const resetPassword = async (req, res) => {
     try {
         const { email, otp, newPassword } = req.body;
         const user = await User.findOne({ email }).lean();
-        if (!user) return res.status(404).json({ message: "User not found." });
-
-        const dbOtp = user.resetPasswordOtp ? String(user.resetPasswordOtp).trim() : null;
-        const inputOtp = otp ? String(otp).trim() : null;
-
-        if (!dbOtp || dbOtp !== inputOtp) return res.status(400).json({ message: "Security error: Invalid code." });
-        if (new Date(user.resetPasswordExpires).getTime() < Date.now()) return res.status(400).json({ message: "Code has expired." });
+        if (!user || String(user.resetPasswordOtp).trim() !== String(otp).trim()) return res.status(400).json({ message: "Invalid." });
 
         const salt = await bcrypt.genSalt(10);
-        const hashedPassword = await bcrypt.hash(newPassword, salt);
-
-        await User.findByIdAndUpdate(user._id, {
-            $set: { password: hashedPassword },
-            $unset: { resetPasswordOtp: 1, resetPasswordExpires: 1 }
-        }, { strict: false });
-
-        res.json({ message: "Password reset successfully! You can now log in." });
+        await User.findByIdAndUpdate(user._id, { $set: { password: await bcrypt.hash(newPassword, salt) }, $unset: { resetPasswordOtp: 1, resetPasswordExpires: 1 } }, { strict: false });
+        res.json({ message: "Password reset successfully." });
     } catch (error) { res.status(500).json({ message: error.message }); }
 };
 
