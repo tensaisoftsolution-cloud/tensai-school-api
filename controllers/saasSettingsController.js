@@ -37,7 +37,7 @@ const updateSaaSSettings = async (req, res) => {
         if (!settings) settings = new SaaSSettings({ plans });
         else settings.plans = plans; // 👈 Just drop the data in normally!
         
-        // 🔥 The Vault Guard automatically catches this save()!
+        // 🔥 The Vault Guard (in your Model) automatically translates this during save()!
         const updatedSettings = await settings.save();
 
         const flatResponse = updatedSettings.toObject ? updatedSettings.toObject() : updatedSettings;
@@ -54,7 +54,15 @@ const updateSaaSBranding = async (req, res) => {
 
         if (req.body.platformName) settings.platformName = req.body.platformName; // 👈 Just drop the data in normally!
         if (req.body.platformColor) settings.platformColor = req.body.platformColor;
-        if (req.file && req.file.path) { settings.platformLogo = req.file.path.replace(/\\/g, '/'); }
+        
+        // 🌟 THE RESTORED MULTER FIX
+        let uploadedLogo = null;
+        if (req.file) uploadedLogo = req.file;
+        else if (req.files && req.files.length > 0) uploadedLogo = req.files[0];
+
+        if (uploadedLogo && uploadedLogo.path) {
+            settings.platformLogo = uploadedLogo.path.replace(/\\/g, '/');
+        }
 
         let incomingPlans = req.body.plans;
         if (typeof incomingPlans === 'string') {
@@ -64,7 +72,7 @@ const updateSaaSBranding = async (req, res) => {
             settings.plans = incomingPlans; // 👈 Just drop the data in normally!
         }
 
-        // 🔥 The Vault Guard automatically catches this save()!
+        // 🔥 The Vault Guard automatically translates this during save()!
         const updatedSettings = await settings.save();
         
         const flatResponse = updatedSettings.toObject ? updatedSettings.toObject() : updatedSettings;
