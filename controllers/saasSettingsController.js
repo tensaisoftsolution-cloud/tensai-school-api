@@ -1,36 +1,40 @@
 const SaaSSettings = require('../models/SaaSSettings');
 
-// 🌟 THE TITANIUM SCANNER (Front and Center!)
-const deepFlatten = (data) => {
+// 🌟 THE TITANIUM SCANNER (Now Language-Aware!)
+const deepFlatten = (data, lang = 'en') => {
     if (data === null || data === undefined) return data;
     let current = data;
     while (typeof current === 'string' && current.startsWith('{')) {
         try { current = JSON.parse(current); } catch(e) { break; }
     }
-    if (Array.isArray(current)) return current.map(item => deepFlatten(item));
+    if (Array.isArray(current)) return current.map(item => deepFlatten(item, lang));
     if (typeof current === 'object') {
         if ('ar' in current || 'fr' in current || 'en' in current) {
-            let val = current.en || current.fr || current.ar || "";
-            return deepFlatten(val); 
+            // 🚨 FIX: Prioritize the requested language from the frontend!
+            let val = current[lang] || current.en || current.fr || current.ar || "";
+            return deepFlatten(val, lang); 
         }
         let cleanObj = {};
-        for (let key in current) cleanObj[key] = deepFlatten(current[key]);
+        for (let key in current) cleanObj[key] = deepFlatten(current[key], lang);
         return cleanObj;
     }
     return current;
 };
 
-// Safely flattens everything, including logos and names!
-const cleanResponse = (res, data) => {
+// Safely flattens everything, reading the React language stamp!
+const cleanResponse = (req, res, data) => {
+    const langHeader = req.headers['x-language'] || req.headers['accept-language'] || 'en';
+    const reqLang = langHeader.slice(0, 2).toLowerCase();
+    
     const raw = JSON.parse(JSON.stringify(data.toObject ? data.toObject() : data));
-    return res.json(deepFlatten(raw));
+    return res.json(deepFlatten(raw, reqLang));
 };
 
 const getSaaSSettings = async (req, res) => {
   try {
     let settings = await SaaSSettings.findOne({});
     if (!settings) { settings = await SaaSSettings.create({ plans: [] }); }
-    cleanResponse(res, settings); // 👈 Safely formats Name, Color, Logo, and Plans!
+    cleanResponse(req, res, settings); // 👈 Passes req to read language
   } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
@@ -42,7 +46,7 @@ const updateSaaSSettings = async (req, res) => {
         else { settings.plans = plans; settings.markModified('plans'); }
         
         const updatedSettings = await settings.save();
-        cleanResponse(res, updatedSettings);
+        cleanResponse(req, res, updatedSettings);
     } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
@@ -67,7 +71,7 @@ const updateSaaSBranding = async (req, res) => {
         if (incomingPlans && Array.isArray(incomingPlans)) { settings.plans = incomingPlans; settings.markModified('plans'); }
 
         const updatedSettings = await settings.save();
-        cleanResponse(res, updatedSettings);
+        cleanResponse(req, res, updatedSettings);
 
     } catch (error) { res.status(500).json({ message: error.message || 'Server Error' }); }
 };

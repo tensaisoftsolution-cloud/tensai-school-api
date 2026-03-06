@@ -6,29 +6,31 @@ const Notification = require("../models/Notification");
 const Log = require("../models/Log");
 const nodemailer = require('nodemailer');
 
-// 🌟 THE TITANIUM SCANNER
-const deepFlatten = (data) => {
+// 🌟 THE TITANIUM SCANNER (Language-Aware)
+const deepFlatten = (data, lang = 'en') => {
     if (data === null || data === undefined) return data;
     let current = data;
     while (typeof current === 'string' && current.startsWith('{')) {
         try { current = JSON.parse(current); } catch(e) { break; }
     }
-    if (Array.isArray(current)) return current.map(item => deepFlatten(item));
+    if (Array.isArray(current)) return current.map(item => deepFlatten(item, lang));
     if (typeof current === 'object') {
         if ('ar' in current || 'fr' in current || 'en' in current) {
-            let val = current.en || current.fr || current.ar || "";
-            return deepFlatten(val);
+            let val = current[lang] || current.en || current.fr || current.ar || "";
+            return deepFlatten(val, lang);
         }
         let cleanObj = {};
-        for (let key in current) cleanObj[key] = deepFlatten(current[key]);
+        for (let key in current) cleanObj[key] = deepFlatten(current[key], lang);
         return cleanObj;
     }
     return current;
 };
 
-const cleanResponse = (res, data) => {
+const cleanResponse = (req, res, data) => {
+    const langHeader = req.headers['x-language'] || req.headers['accept-language'] || 'en';
+    const reqLang = langHeader.slice(0, 2).toLowerCase();
     const raw = JSON.parse(JSON.stringify(data.toObject ? data.toObject() : data));
-    return res.json(deepFlatten(raw));
+    return res.json(deepFlatten(raw, reqLang));
 };
 
 const transporter = nodemailer.createTransport({
@@ -41,13 +43,15 @@ const generateToken = (id, rememberMe = false) => {
   return jwt.sign({ id }, process.env.JWT_SECRET || "thiqa_fallback_secret", { expiresIn });
 };
 
-// 🚨 THIS FIXES YOUR LOGIN SCREEN WHITE SCREEN!
 const getPublicSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
         
-        // 🌟 FLATTEN FIRST, SO WE NEVER SEND A GHOST OBJECT TO REACT!
-        const flatSettings = deepFlatten(JSON.parse(JSON.stringify(settings || {})));
+        const langHeader = req.headers['x-language'] || req.headers['accept-language'] || 'en';
+        const reqLang = langHeader.slice(0, 2).toLowerCase();
+        
+        // 🌟 FLATTEN WITH THE REQUESTED LANGUAGE!
+        const flatSettings = deepFlatten(JSON.parse(JSON.stringify(settings || {})), reqLang);
         
         res.json({
             platformName: flatSettings.platformName || "Tensai School ERP",
@@ -74,7 +78,7 @@ const login = async (req, res) => {
 
     if (!isMatch) return res.status(400).json({ message: "Invalid email or password" });
 
-    cleanResponse(res, {
+    cleanResponse(req, res, {
       _id: user._id, name: user.name, nameAr: user.nameAr, email: user.email, 
       role: user.role, photo: user.photo, permissions: user.permissions, 
       token: generateToken(user._id, rememberMe), studentClass: user.studentClass,
@@ -106,7 +110,7 @@ const register = async (req, res) => {
 
     if (user) {
       await Log.create({ action: "Registered New School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Created school: ${schoolName}` });
-      cleanResponse(res, { message: "✅ Registered Successfully!", user: { _id: user._id, name: user.name, email: user.email, role: user.role, token: generateToken(user._id) }});
+      cleanResponse(req, res, { message: "✅ Registered Successfully!", user: { _id: user._id, name: user.name, email: user.email, role: user.role, token: generateToken(user._id) }});
     } else { res.status(400).json({ message: "Invalid user data" }); }
   } catch (error) { res.status(500).json({ message: "Server Error: " + error.message }); }
 };
@@ -114,7 +118,7 @@ const register = async (req, res) => {
 const getSchools = async (req, res) => {
   try {
     const schools = await User.find({ role: "director" }).select("-password").sort({ createdAt: -1 });
-    cleanResponse(res, schools);
+    cleanResponse(req, res, schools);
   } catch (error) { res.status(500).json({ message: "Server Error" }); }
 };
 
@@ -156,7 +160,7 @@ const getSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
         if (!settings) return res.json({ plans: [] });
-        cleanResponse(res, settings);
+        cleanResponse(req, res, settings);
     } catch (error) { res.status(500).json({ message: "Error fetching settings" }); }
 };
 
@@ -164,7 +168,7 @@ const updateSaaSSettings = async (req, res) => {
     try {
         const { plans } = req.body;
         const settings = await SaaSSettings.findOneAndUpdate({}, { plans }, { new: true, upsert: true });
-        cleanResponse(res, settings);
+        cleanResponse(req, res, settings);
     } catch (error) { res.status(500).json({ message: "Error updating settings" }); }
 };
 
