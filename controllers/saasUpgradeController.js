@@ -1,53 +1,39 @@
 const SaasUpgrade = require('../models/SaasUpgrade');
 
-// @desc    Get the Saas Upgrade profile for the current user
+// @desc    Get Upgrade Settings
 // @route   GET /api/saas-upgrade
-const getUpgradeProfile = async (req, res) => {
+const getUpgrades = async (req, res) => {
     try {
-        let upgrade = await SaasUpgrade.findOne({ userId: req.user._id });
-        
-        // Auto-create a blank upgrade profile if they don't have one yet
-        if (!upgrade) {
-            upgrade = await SaasUpgrade.create({ userId: req.user._id });
+        let upgradeConfig = await SaasUpgrade.findOne({});
+        if (!upgradeConfig) {
+            upgradeConfig = await SaasUpgrade.create({});
         }
-        
-        res.json(upgrade);
+        res.json(upgradeConfig);
     } catch (error) {
-        console.error("Error fetching Saas Upgrade:", error);
-        res.status(500).json({ message: 'Error fetching upgrade profile' });
+        console.error("Upgrade Config Error:", error);
+        res.status(500).json({ message: "Failed to load upgrade config" });
     }
 };
 
-// @desc    Update the Saas Upgrade profile
+// @desc    Update Upgrade Settings
 // @route   PUT /api/saas-upgrade
-const updateUpgradeProfile = async (req, res) => {
+const updateUpgrades = async (req, res) => {
     try {
-        let upgrade = await SaasUpgrade.findOne({ userId: req.user._id });
-        
-        if (!upgrade) {
-            upgrade = new SaasUpgrade({ userId: req.user._id, ...req.body });
+        let upgradeConfig = await SaasUpgrade.findOne({});
+        if (!upgradeConfig) {
+            upgradeConfig = new SaasUpgrade(req.body);
         } else {
-            // Safely merge nested objects without destroying existing data
-            if (req.body.advertiserProfile) {
-                upgrade.advertiserProfile = { ...upgrade.advertiserProfile, ...req.body.advertiserProfile };
-            }
-            if (req.body.adProfile) {
-                upgrade.adProfile = { ...upgrade.adProfile, ...req.body.adProfile };
-            }
-            if (req.body.creatorMonetization) {
-                upgrade.creatorMonetization = { ...upgrade.creatorMonetization, ...req.body.creatorMonetization };
-            }
-            if (req.body.connectedApps) {
-                upgrade.connectedApps = req.body.connectedApps; // Overwrites the array with the new list of apps
-            }
+            // 🌟 THIS ACTUALLY SAVES THE TRANSLATION RULES NOW!
+            if (req.body.translation) upgradeConfig.translation = { ...upgradeConfig.translation, ...req.body.translation };
+            if (req.body.adNetwork) upgradeConfig.adNetwork = { ...upgradeConfig.adNetwork, ...req.body.adNetwork };
         }
-
-        const updatedUpgrade = await upgrade.save();
-        res.json(updatedUpgrade);
+        
+        await upgradeConfig.save();
+        res.json(upgradeConfig);
     } catch (error) {
-        console.error("Error updating Saas Upgrade:", error);
-        res.status(500).json({ message: 'Error updating upgrade profile' });
+        console.error("Upgrade Save Error:", error);
+        res.status(500).json({ message: "Failed to save upgrade config" });
     }
 };
 
-module.exports = { getUpgradeProfile, updateUpgradeProfile };
+module.exports = { getUpgrades, updateUpgrades };

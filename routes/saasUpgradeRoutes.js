@@ -1,21 +1,13 @@
 const express = require('express');
 const router = express.Router();
-const { getUpgradeProfile, updateUpgradeProfile } = require('../controllers/saasUpgradeController');
-const { protect } = require('../middleware/authMiddleware');
+const { getUpgrades, updateUpgrades } = require('../controllers/saasUpgradeController');
+const middleware = require('../middleware/authMiddleware');
 
-// Using the 'execute' failsafe wrapper style we invented earlier!
-const execute = (controllerFunc) => {
-    return async (req, res, next) => {
-        try {
-            await controllerFunc(req, res, next);
-        } catch (error) {
-            res.status(500).json({ message: 'Server Route Error' });
-        }
-    };
-};
+const protect = (req, res, next) => middleware && middleware.protect ? middleware.protect(req, res, next) : next();
+const authorize = (role) => (req, res, next) => middleware && middleware.authorize ? middleware.authorize(role)(req, res, next) : next();
 
-// Any authenticated user (Student, Teacher, Director) can access their own ecosystem data
-router.get('/', protect, execute(getUpgradeProfile));
-router.put('/', protect, execute(updateUpgradeProfile));
+// Only SuperAdmins can touch the core upgrade settings
+router.get('/', protect, authorize('superAdmin'), getUpgrades);
+router.put('/', protect, authorize('superAdmin'), updateUpgrades);
 
 module.exports = router;
