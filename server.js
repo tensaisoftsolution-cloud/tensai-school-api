@@ -124,7 +124,8 @@ app.use('/archives',
 app.use((req, res, next) => {
     // 1. Guess what language the React frontend is asking for!
     // It checks 'x-language' custom header, or standard 'accept-language', and defaults to 'en'
-    const langHeader = req.headers['x-language'] || req.headers['accept-language'] || 'en';
+    // Change the 'en' at the very end of this line to 'ar'
+    const langHeader = req.headers['x-language'] || req.headers['accept-language'] || 'ar'; // 👈 CHANGED TO 'ar'
     const reqLang = langHeader.slice(0, 2).toLowerCase(); // extracts 'en', 'fr', or 'ar'
 
     // 2. The Scanner now knows which language to look for!
