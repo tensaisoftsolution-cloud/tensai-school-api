@@ -1,44 +1,36 @@
 const SaaSSettings = require('../models/SaaSSettings');
 
-// 🌟 THE TITANIUM SCANNER (Recursive & Bulletproof)
+// 🌟 THE TITANIUM SCANNER (Front and Center!)
 const deepFlatten = (data) => {
     if (data === null || data === undefined) return data;
-
     let current = data;
-    // 1. Destroy Stringified Nesting Dolls
     while (typeof current === 'string' && current.startsWith('{')) {
         try { current = JSON.parse(current); } catch(e) { break; }
     }
-
-    // 2. Scan Arrays
     if (Array.isArray(current)) return current.map(item => deepFlatten(item));
-
-    // 3. Scan Objects
     if (typeof current === 'object') {
-        // Is it a Ghost Translation Object?
         if ('ar' in current || 'fr' in current || 'en' in current) {
             let val = current.en || current.fr || current.ar || "";
-            // 🚨 THE CRITICAL FIX: If the extracted value is STILL an object, smash it again!
             return deepFlatten(val); 
         }
-
-        // Normal object: scan every key inside it
         let cleanObj = {};
         for (let key in current) cleanObj[key] = deepFlatten(current[key]);
         return cleanObj;
     }
-
     return current;
 };
 
-// Helper to strip Mongoose formatting and scan
-const cleanResponse = (res, data) => res.json(deepFlatten(JSON.parse(JSON.stringify(data))));
+// Safely flattens everything, including logos and names!
+const cleanResponse = (res, data) => {
+    const raw = JSON.parse(JSON.stringify(data.toObject ? data.toObject() : data));
+    return res.json(deepFlatten(raw));
+};
 
 const getSaaSSettings = async (req, res) => {
   try {
     let settings = await SaaSSettings.findOne({});
     if (!settings) { settings = await SaaSSettings.create({ plans: [] }); }
-    cleanResponse(res, settings);
+    cleanResponse(res, settings); // 👈 Safely formats Name, Color, Logo, and Plans!
   } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
@@ -76,6 +68,7 @@ const updateSaaSBranding = async (req, res) => {
 
         const updatedSettings = await settings.save();
         cleanResponse(res, updatedSettings);
+
     } catch (error) { res.status(500).json({ message: error.message || 'Server Error' }); }
 };
 

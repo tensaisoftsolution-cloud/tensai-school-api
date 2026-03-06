@@ -17,7 +17,7 @@ const deepFlatten = (data) => {
     if (typeof current === 'object') {
         if ('ar' in current || 'fr' in current || 'en' in current) {
             let val = current.en || current.fr || current.ar || "";
-            return deepFlatten(val); // 🚨 RECURSION
+            return deepFlatten(val);
         }
         let cleanObj = {};
         for (let key in current) cleanObj[key] = deepFlatten(current[key]);
@@ -26,7 +26,10 @@ const deepFlatten = (data) => {
     return current;
 };
 
-const cleanResponse = (res, data) => res.json(deepFlatten(JSON.parse(JSON.stringify(data))));
+const cleanResponse = (res, data) => {
+    const raw = JSON.parse(JSON.stringify(data.toObject ? data.toObject() : data));
+    return res.json(deepFlatten(raw));
+};
 
 const transporter = nodemailer.createTransport({
     service: 'gmail',
@@ -38,13 +41,18 @@ const generateToken = (id, rememberMe = false) => {
   return jwt.sign({ id }, process.env.JWT_SECRET || "thiqa_fallback_secret", { expiresIn });
 };
 
+// 🚨 THIS FIXES YOUR LOGIN SCREEN WHITE SCREEN!
 const getPublicSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
-        cleanResponse(res, {
-            platformName: settings?.platformName || "Tensai School ERP",
-            platformColor: settings?.platformColor || "#2563eb",
-            platformLogo: settings?.platformLogo || ""
+        
+        // 🌟 FLATTEN FIRST, SO WE NEVER SEND A GHOST OBJECT TO REACT!
+        const flatSettings = deepFlatten(JSON.parse(JSON.stringify(settings || {})));
+        
+        res.json({
+            platformName: flatSettings.platformName || "Tensai School ERP",
+            platformColor: flatSettings.platformColor || "#2563eb",
+            platformLogo: flatSettings.platformLogo || ""
         });
     } catch (error) { res.status(500).json({ message: "Server Error" }); }
 };
@@ -57,9 +65,7 @@ const login = async (req, res) => {
 
     if (user.isActive === false) {
         const owner = await User.findOne({ role: 'superAdmin' }).select("email phone");
-        const supportPhone = owner?.phone || "Support";
-        const supportEmail = owner?.email || "admin@system.com";
-        return res.status(403).json({ message: `🚫 Account Suspended.\n📞 Phone: ${supportPhone}\n✉️ Email: ${supportEmail}` });
+        return res.status(403).json({ message: `🚫 Account Suspended.\n📞 Phone: ${owner?.phone || "Support"}\n✉️ Email: ${owner?.email || "admin@system.com"}` });
     }
 
     let isMatch = false;
@@ -68,7 +74,6 @@ const login = async (req, res) => {
 
     if (!isMatch) return res.status(400).json({ message: "Invalid email or password" });
 
-    // 🌟 PROTECTING THE LOGIN PROFILE
     cleanResponse(res, {
       _id: user._id, name: user.name, nameAr: user.nameAr, email: user.email, 
       role: user.role, photo: user.photo, permissions: user.permissions, 
@@ -150,7 +155,8 @@ const getLogs = async (req, res) => {
 const getSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
-        cleanResponse(res, settings || { plans: [] });
+        if (!settings) return res.json({ plans: [] });
+        cleanResponse(res, settings);
     } catch (error) { res.status(500).json({ message: "Error fetching settings" }); }
 };
 
