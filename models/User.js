@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
+const { autoTranslateObject } = require("../utils/translator");
 
 const userSchema = mongoose.Schema(
   {
@@ -217,6 +218,12 @@ const userSchema = mongoose.Schema(
 );
 
 userSchema.pre("save", async function () {
+  // 🌟 NEW: Safely translate the School Name before saving it to the Vault!
+  if (this.isModified("schoolName") && typeof this.schoolName === 'string' && !this.schoolName.startsWith('{')) {
+      this.schoolName = await autoTranslateObject(this.schoolName);
+  }
+
+  // Existing password logic
   if (!this.isModified("password")) return;
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
