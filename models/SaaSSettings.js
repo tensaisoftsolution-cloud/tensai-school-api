@@ -17,7 +17,7 @@ saasSettingsSchema.pre('save', async function() {
         // 1. Translate Platform Name
         if (this.isModified('platformName') && typeof this.platformName === 'string' && !this.platformName.startsWith('{')) {
             const translated = await autoTranslateObject(this.platformName);
-            this.platformName = typeof translated === 'object' ? JSON.stringify(translated) : translated;
+            this.platformName = translated; // 🌟 FIXED: Just save the raw Object natively! No more stringify!
         }
 
         // 2. Translate Subscription Plans
@@ -40,7 +40,6 @@ saasSettingsSchema.pre('save', async function() {
         }
         
         console.log("✅ Vault Guard: Data is clean and translated. Locking vault!");
-        // 🌟 REMOVED next() - Async functions in Mongoose don't need it and it causes hangs!
     } catch (error) {
         console.error("🛡️ Vault Guard Error:", error);
     }

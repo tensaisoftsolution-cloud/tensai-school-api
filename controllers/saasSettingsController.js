@@ -1,21 +1,23 @@
 const SaaSSettings = require('../models/SaaSSettings');
 
-// 🌟 THE SHAPE-SHIFTER: Only used to clean data BEFORE sending it to React!
+// 🌟 THE CHAINSAW SHAPE-SHIFTER: Destroys the Russian Nesting Dolls!
 const flattenName = (nameObj, defaultName = "Tensai ERP") => {
     if (!nameObj) return defaultName;
-    if (typeof nameObj === 'string') {
-        try {
-            if (nameObj.startsWith('{')) {
-                const parsed = JSON.parse(nameObj);
-                return parsed.en || parsed.fr || parsed.ar || defaultName;
-            }
-        } catch(e) {}
-        return nameObj;
+    
+    let current = nameObj;
+    
+    // Keep unboxing the string until we finally hit the raw Javascript Object
+    while (typeof current === 'string' && current.startsWith('{')) {
+        try { current = JSON.parse(current); } 
+        catch(e) { break; }
     }
-    if (typeof nameObj === 'object') {
-        return nameObj.en || nameObj.fr || nameObj.ar || defaultName;
+    
+    // Now that it's unboxed, grab the English version!
+    if (typeof current === 'object' && current !== null) {
+        return current.en || current.fr || current.ar || defaultName;
     }
-    return defaultName;
+    
+    return typeof current === 'string' ? current : defaultName;
 };
 
 const getSaaSSettings = async (req, res) => {
