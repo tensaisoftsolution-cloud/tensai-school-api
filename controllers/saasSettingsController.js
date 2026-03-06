@@ -1,12 +1,12 @@
 const SaaSSettings = require('../models/SaaSSettings');
 
 // 🌟 THE CHAINSAW SHAPE-SHIFTER: Destroys the Russian Nesting Dolls!
-const flattenName = (nameObj, defaultName = "Tensai ERP") => {
-    if (!nameObj) return defaultName;
+const flattenText = (textObj, defaultText = "") => {
+    if (!textObj) return defaultText;
     
-    let current = nameObj;
+    let current = textObj;
     
-    // Keep unboxing the string until we finally hit the raw Javascript Object
+    // Keep unboxing the string until we hit the raw Object
     while (typeof current === 'string' && current.startsWith('{')) {
         try { current = JSON.parse(current); } 
         catch(e) { break; }
@@ -14,10 +14,32 @@ const flattenName = (nameObj, defaultName = "Tensai ERP") => {
     
     // Now that it's unboxed, grab the English version!
     if (typeof current === 'object' && current !== null) {
-        return current.en || current.fr || current.ar || defaultName;
+        return current.en || current.fr || current.ar || defaultText;
     }
     
-    return typeof current === 'string' ? current : defaultName;
+    return typeof current === 'string' ? current : defaultText;
+};
+
+// 🌟 THE MASTER FLATTENER: Cleans up the Name AND the Plans!
+const flattenResponse = (settings) => {
+    const flat = settings.toObject ? settings.toObject() : settings;
+
+    // 1. Flatten the Platform Name
+    flat.platformName = flattenText(flat.platformName, "Tensai School");
+
+    // 2. Flatten the Subscription Plans (This fixes the white screen!)
+    if (flat.plans && Array.isArray(flat.plans)) {
+        flat.plans = flat.plans.map(plan => {
+            if (plan.name) plan.name = flattenText(plan.name, "Plan");
+            
+            if (plan.features && Array.isArray(plan.features)) {
+                plan.features = plan.features.map(feature => flattenText(feature, "Feature"));
+            }
+            return plan;
+        });
+    }
+
+    return flat;
 };
 
 const getSaaSSettings = async (req, res) => {
@@ -25,10 +47,7 @@ const getSaaSSettings = async (req, res) => {
     let settings = await SaaSSettings.findOne({});
     if (!settings) { settings = await SaaSSettings.create({ plans: [] }); }
 
-    const flatSettings = settings.toObject ? settings.toObject() : settings;
-    flatSettings.platformName = flattenName(flatSettings.platformName, "Tensai School");
-
-    res.json(flatSettings);
+    res.json(flattenResponse(settings)); // 👈 FLATTEN EVERYTHING!
   } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
@@ -39,16 +58,11 @@ const updateSaaSSettings = async (req, res) => {
         if (!settings) settings = new SaaSSettings({ plans });
         else {
             settings.plans = plans; 
-            settings.markModified('plans'); // 🌟 WAKE UP MONGOOSE!
+            settings.markModified('plans'); 
         }
         
-        // 🔥 The Vault Guard automatically translates this during save()!
         const updatedSettings = await settings.save();
-
-        const flatResponse = updatedSettings.toObject ? updatedSettings.toObject() : updatedSettings;
-        flatResponse.platformName = flattenName(flatResponse.platformName, "Tensai School");
-
-        res.json(flatResponse);
+        res.json(flattenResponse(updatedSettings)); // 👈 FLATTEN EVERYTHING!
     } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
@@ -59,12 +73,11 @@ const updateSaaSBranding = async (req, res) => {
 
         if (req.body.platformName) {
             settings.platformName = req.body.platformName;
-            settings.markModified('platformName'); // 🌟 WAKE UP MONGOOSE!
+            settings.markModified('platformName');
         }
         
         if (req.body.platformColor) settings.platformColor = req.body.platformColor;
         
-        // 🌟 THE RESTORED MULTER FIX
         let uploadedLogo = null;
         if (req.file) uploadedLogo = req.file;
         else if (req.files && req.files.length > 0) uploadedLogo = req.files[0];
@@ -79,16 +92,11 @@ const updateSaaSBranding = async (req, res) => {
         }
         if (incomingPlans && Array.isArray(incomingPlans)) {
             settings.plans = incomingPlans; 
-            settings.markModified('plans'); // 🌟 WAKE UP MONGOOSE!
+            settings.markModified('plans'); 
         }
 
-        // 🔥 The Vault Guard automatically translates this during save()!
         const updatedSettings = await settings.save();
-        
-        const flatResponse = updatedSettings.toObject ? updatedSettings.toObject() : updatedSettings;
-        flatResponse.platformName = flattenName(flatResponse.platformName, "Tensai School");
-
-        res.json(flatResponse);
+        res.json(flattenResponse(updatedSettings)); // 👈 FLATTEN EVERYTHING!
 
     } catch (error) {
         res.status(500).json({ message: error.message || 'Server Error' });
