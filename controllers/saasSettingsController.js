@@ -1,18 +1,15 @@
 const SaaSSettings = require('../models/SaaSSettings');
 
-// 🌟 THE CHAINSAW SHAPE-SHIFTER: Destroys the Russian Nesting Dolls!
+// 🌟 THE CHAINSAW SHAPE-SHIFTER
 const flattenText = (textObj, defaultText = "") => {
     if (!textObj) return defaultText;
-    
     let current = textObj;
     
-    // Keep unboxing the string until we hit the raw Object
     while (typeof current === 'string' && current.startsWith('{')) {
         try { current = JSON.parse(current); } 
         catch(e) { break; }
     }
     
-    // Now that it's unboxed, grab the English version!
     if (typeof current === 'object' && current !== null) {
         return current.en || current.fr || current.ar || defaultText;
     }
@@ -20,18 +17,16 @@ const flattenText = (textObj, defaultText = "") => {
     return typeof current === 'string' ? current : defaultText;
 };
 
-// 🌟 THE MASTER FLATTENER: Cleans up the Name AND the Plans!
+// 🌟 THE MASTER FLATTENER (Now with Deep Clone!)
 const flattenResponse = (settings) => {
-    const flat = settings.toObject ? settings.toObject() : settings;
+    // 🚨 ULTIMATE FAILSAFE: Deep clone to destroy all Mongoose bindings completely!
+    const flat = JSON.parse(JSON.stringify(settings.toObject ? settings.toObject() : settings));
 
-    // 1. Flatten the Platform Name
     flat.platformName = flattenText(flat.platformName, "Tensai School");
 
-    // 2. Flatten the Subscription Plans (This fixes the white screen!)
     if (flat.plans && Array.isArray(flat.plans)) {
         flat.plans = flat.plans.map(plan => {
             if (plan.name) plan.name = flattenText(plan.name, "Plan");
-            
             if (plan.features && Array.isArray(plan.features)) {
                 plan.features = plan.features.map(feature => flattenText(feature, "Feature"));
             }
@@ -47,7 +42,7 @@ const getSaaSSettings = async (req, res) => {
     let settings = await SaaSSettings.findOne({});
     if (!settings) { settings = await SaaSSettings.create({ plans: [] }); }
 
-    res.json(flattenResponse(settings)); // 👈 FLATTEN EVERYTHING!
+    res.json(flattenResponse(settings));
   } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
@@ -62,7 +57,7 @@ const updateSaaSSettings = async (req, res) => {
         }
         
         const updatedSettings = await settings.save();
-        res.json(flattenResponse(updatedSettings)); // 👈 FLATTEN EVERYTHING!
+        res.json(flattenResponse(updatedSettings));
     } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
@@ -96,7 +91,7 @@ const updateSaaSBranding = async (req, res) => {
         }
 
         const updatedSettings = await settings.save();
-        res.json(flattenResponse(updatedSettings)); // 👈 FLATTEN EVERYTHING!
+        res.json(flattenResponse(updatedSettings));
 
     } catch (error) {
         res.status(500).json({ message: error.message || 'Server Error' });
