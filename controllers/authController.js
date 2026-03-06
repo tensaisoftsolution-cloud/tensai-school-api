@@ -6,25 +6,29 @@ const Notification = require("../models/Notification");
 const Log = require("../models/Log");
 const nodemailer = require('nodemailer');
 
-// 🌟 THE CHAINSAW SHAPE-SHIFTER (Added to protect the public doors!)
-const flattenText = (textObj, defaultText = "") => {
-    if (!textObj) return defaultText;
-    let current = textObj;
-    while (typeof current === 'string' && current.startsWith('{')) {
-        try { current = JSON.parse(current); } catch(e) { break; }
+// 🌟 THE GLOBAL SMART SCANNER
+const deepFlatten = (data) => {
+    if (!data) return data;
+    if (typeof data === 'string' && data.startsWith('{')) {
+        try {
+            let parsed = JSON.parse(data);
+            if (parsed.ar || parsed.fr || parsed.en) return parsed.en || parsed.fr || parsed.ar || "";
+        } catch(e) {}
+        return data;
     }
-    if (typeof current === 'object' && current !== null) {
-        return current.en || current.fr || current.ar || defaultText;
+    if (Array.isArray(data)) return data.map(item => deepFlatten(item));
+    if (typeof data === 'object' && data !== null) {
+        if (data.ar || data.fr || data.en) return data.en || data.fr || data.ar || "";
+        let cleanObj = {};
+        for (let key in data) cleanObj[key] = deepFlatten(data[key]);
+        return cleanObj;
     }
-    return typeof current === 'string' ? current : defaultText;
+    return data;
 };
 
 const transporter = nodemailer.createTransport({
     service: 'gmail',
-    auth: {
-        user: process.env.EMAIL_USER ,
-        pass: process.env.EMAIL_PASS 
-    }
+    auth: { user: process.env.EMAIL_USER , pass: process.env.EMAIL_PASS }
 });
 
 const generateToken = (id, rememberMe = false) => {
@@ -32,19 +36,16 @@ const generateToken = (id, rememberMe = false) => {
   return jwt.sign({ id }, process.env.JWT_SECRET || "thiqa_fallback_secret", { expiresIn });
 };
 
-// 🌟 FIX: FLATTENED FOR LOGIN/GUEST PAGES
+// 🌟 FIX: PROTECTED PUBLIC FETCHER
 const getPublicSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
         res.json({
-            // 👇 The magic shield is here!
-            platformName: flattenText(settings?.platformName, "Tensai School ERP"),
+            platformName: deepFlatten(settings?.platformName) || "Tensai School ERP",
             platformColor: settings?.platformColor || "#2563eb",
             platformLogo: settings?.platformLogo || ""
         });
-    } catch (error) { 
-        res.status(500).json({ message: "Server Error" }); 
-    }
+    } catch (error) { res.status(500).json({ message: "Server Error" }); }
 };
 
 const login = async (req, res) => {
@@ -68,19 +69,11 @@ const login = async (req, res) => {
     if (!isMatch) return res.status(400).json({ message: "Invalid email or password" });
 
    res.json({
-      _id: user._id, 
-      name: user.name, 
-	  nameAr: user.nameAr,
-      email: user.email, 
-      role: user.role,
-	  photo: user.photo,
-      permissions: user.permissions, 
-      token: generateToken(user._id, rememberMe),
-      studentClass: user.studentClass,
-      academicLevel: user.academicLevel,
-      teachingClasses: user.teachingClasses, 
-      teachingPhases: user.teachingPhases, 
-      gameStats: user.gameStats || {} 
+      _id: user._id, name: user.name, nameAr: user.nameAr, email: user.email, 
+      role: user.role, photo: user.photo, permissions: user.permissions, 
+      token: generateToken(user._id, rememberMe), studentClass: user.studentClass,
+      academicLevel: user.academicLevel, teachingClasses: user.teachingClasses, 
+      teachingPhases: user.teachingPhases, gameStats: user.gameStats || {} 
     });
   } catch (error) { res.status(500).json({ message: "Server Error" }); }
 };
@@ -103,16 +96,11 @@ const register = async (req, res) => {
         }
     }
 
-    const user = await User.create({
-      name, email, password, role: "director", schoolName, schoolAddress, schoolPhone, subscription: subData, isActive: true
-    });
+    const user = await User.create({ name, email, password, role: "director", schoolName, schoolAddress, schoolPhone, subscription: subData, isActive: true });
 
     if (user) {
       await Log.create({ action: "Registered New School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Created school: ${schoolName} (${email})` });
-      res.status(201).json({
-        message: "✅ New School Registered Successfully!",
-        user: { _id: user._id, name: user.name, email: user.email, role: user.role, permissions: user.permissions, token: generateToken(user._id) },
-      });
+      res.status(201).json({ message: "✅ New School Registered Successfully!", user: { _id: user._id, name: user.name, email: user.email, role: user.role, permissions: user.permissions, token: generateToken(user._id) }});
     } else { res.status(400).json({ message: "Invalid user data" }); }
   } catch (error) { res.status(500).json({ message: "Server Error: " + error.message }); }
 };
@@ -160,25 +148,14 @@ const getLogs = async (req, res) => {
   } catch (error) { res.status(500).json({ message: "Error fetching logs" }); }
 };
 
-// 🌟 FIX: FLATTENED OLD LEGACY ENDPOINT
+// 🌟 FIX: FULLY PROTECTED LEGACY ENDPOINT
 const getSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
         if (!settings) return res.json({ plans: [] });
         
-        const flat = JSON.parse(JSON.stringify(settings.toObject ? settings.toObject() : settings));
-        flat.platformName = flattenText(flat.platformName, "Tensai School ERP");
-        
-        if (flat.plans && Array.isArray(flat.plans)) {
-            flat.plans = flat.plans.map(plan => {
-                if (plan.name) plan.name = flattenText(plan.name, "Plan");
-                if (plan.features && Array.isArray(plan.features)) {
-                    plan.features = plan.features.map(f => flattenText(f, "Feature"));
-                }
-                return plan;
-            });
-        }
-        res.json(flat);
+        const rawData = JSON.parse(JSON.stringify(settings.toObject ? settings.toObject() : settings));
+        res.json(deepFlatten(rawData));
     } catch (error) { res.status(500).json({ message: "Error fetching settings" }); }
 };
 

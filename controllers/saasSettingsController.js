@@ -1,40 +1,39 @@
 const SaaSSettings = require('../models/SaaSSettings');
 
-// 🌟 THE CHAINSAW SHAPE-SHIFTER
-const flattenText = (textObj, defaultText = "") => {
-    if (!textObj) return defaultText;
-    let current = textObj;
-    
-    while (typeof current === 'string' && current.startsWith('{')) {
-        try { current = JSON.parse(current); } 
-        catch(e) { break; }
-    }
-    
-    if (typeof current === 'object' && current !== null) {
-        return current.en || current.fr || current.ar || defaultText;
-    }
-    
-    return typeof current === 'string' ? current : defaultText;
-};
+// 🌟 THE GLOBAL SMART SCANNER (Hunts down translations anywhere in the data!)
+const deepFlatten = (data) => {
+    if (!data) return data;
 
-// 🌟 THE MASTER FLATTENER (Now with Deep Clone!)
-const flattenResponse = (settings) => {
-    // 🚨 ULTIMATE FAILSAFE: Deep clone to destroy all Mongoose bindings completely!
-    const flat = JSON.parse(JSON.stringify(settings.toObject ? settings.toObject() : settings));
-
-    flat.platformName = flattenText(flat.platformName, "Tensai School");
-
-    if (flat.plans && Array.isArray(flat.plans)) {
-        flat.plans = flat.plans.map(plan => {
-            if (plan.name) plan.name = flattenText(plan.name, "Plan");
-            if (plan.features && Array.isArray(plan.features)) {
-                plan.features = plan.features.map(feature => flattenText(feature, "Feature"));
-            }
-            return plan;
-        });
+    // 1. Unbox stringified JSON if it exists
+    if (typeof data === 'string' && data.startsWith('{')) {
+        try {
+            let parsed = JSON.parse(data);
+            if (parsed.ar || parsed.fr || parsed.en) return parsed.en || parsed.fr || parsed.ar || "";
+        } catch(e) {}
+        return data;
     }
 
-    return flat;
+    // 2. If it's an array (like plans), scan inside every single item
+    if (Array.isArray(data)) {
+        return data.map(item => deepFlatten(item));
+    }
+
+    // 3. If it's an object, check if it's a translation ghost!
+    if (typeof data === 'object' && data !== null) {
+        // Found a translation object! Flatten it immediately!
+        if (data.ar || data.fr || data.en) {
+            return data.en || data.fr || data.ar || "";
+        }
+
+        // It's a normal object (like a Plan). Scan all its keys!
+        let cleanObj = {};
+        for (let key in data) {
+            cleanObj[key] = deepFlatten(data[key]);
+        }
+        return cleanObj;
+    }
+
+    return data; // Return normal strings, numbers, etc.
 };
 
 const getSaaSSettings = async (req, res) => {
@@ -42,7 +41,11 @@ const getSaaSSettings = async (req, res) => {
     let settings = await SaaSSettings.findOne({});
     if (!settings) { settings = await SaaSSettings.create({ plans: [] }); }
 
-    res.json(flattenResponse(settings));
+    // Strip out all Mongoose formatting safely
+    const rawData = JSON.parse(JSON.stringify(settings.toObject ? settings.toObject() : settings));
+    
+    // Scan and destroy all ghosts before sending to React!
+    res.json(deepFlatten(rawData));
   } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
@@ -57,7 +60,8 @@ const updateSaaSSettings = async (req, res) => {
         }
         
         const updatedSettings = await settings.save();
-        res.json(flattenResponse(updatedSettings));
+        const rawData = JSON.parse(JSON.stringify(updatedSettings.toObject ? updatedSettings.toObject() : updatedSettings));
+        res.json(deepFlatten(rawData));
     } catch (error) { res.status(500).json({ message: 'Server Error' }); }
 };
 
@@ -91,7 +95,8 @@ const updateSaaSBranding = async (req, res) => {
         }
 
         const updatedSettings = await settings.save();
-        res.json(flattenResponse(updatedSettings));
+        const rawData = JSON.parse(JSON.stringify(updatedSettings.toObject ? updatedSettings.toObject() : updatedSettings));
+        res.json(deepFlatten(rawData));
 
     } catch (error) {
         res.status(500).json({ message: error.message || 'Server Error' });
