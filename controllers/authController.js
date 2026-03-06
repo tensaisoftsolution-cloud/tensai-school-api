@@ -6,6 +6,19 @@ const Notification = require("../models/Notification");
 const Log = require("../models/Log");
 const nodemailer = require('nodemailer');
 
+// 🌟 THE CHAINSAW SHAPE-SHIFTER (Added to protect the public doors!)
+const flattenText = (textObj, defaultText = "") => {
+    if (!textObj) return defaultText;
+    let current = textObj;
+    while (typeof current === 'string' && current.startsWith('{')) {
+        try { current = JSON.parse(current); } catch(e) { break; }
+    }
+    if (typeof current === 'object' && current !== null) {
+        return current.en || current.fr || current.ar || defaultText;
+    }
+    return typeof current === 'string' ? current : defaultText;
+};
+
 const transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
@@ -19,12 +32,13 @@ const generateToken = (id, rememberMe = false) => {
   return jwt.sign({ id }, process.env.JWT_SECRET || "thiqa_fallback_secret", { expiresIn });
 };
 
-// 🌟 NEW: PUBLIC SAAS FETCHER FOR LOGIN/GUEST PAGES
+// 🌟 FIX: FLATTENED FOR LOGIN/GUEST PAGES
 const getPublicSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
         res.json({
-            platformName: settings?.platformName || "Tensai School ERP",
+            // 👇 The magic shield is here!
+            platformName: flattenText(settings?.platformName, "Tensai School ERP"),
             platformColor: settings?.platformColor || "#2563eb",
             platformLogo: settings?.platformLogo || ""
         });
@@ -146,10 +160,25 @@ const getLogs = async (req, res) => {
   } catch (error) { res.status(500).json({ message: "Error fetching logs" }); }
 };
 
+// 🌟 FIX: FLATTENED OLD LEGACY ENDPOINT
 const getSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
-        res.json(settings || { plans: [] });
+        if (!settings) return res.json({ plans: [] });
+        
+        const flat = JSON.parse(JSON.stringify(settings.toObject ? settings.toObject() : settings));
+        flat.platformName = flattenText(flat.platformName, "Tensai School ERP");
+        
+        if (flat.plans && Array.isArray(flat.plans)) {
+            flat.plans = flat.plans.map(plan => {
+                if (plan.name) plan.name = flattenText(plan.name, "Plan");
+                if (plan.features && Array.isArray(plan.features)) {
+                    plan.features = plan.features.map(f => flattenText(f, "Feature"));
+                }
+                return plan;
+            });
+        }
+        res.json(flat);
     } catch (error) { res.status(500).json({ message: "Error fetching settings" }); }
 };
 
