@@ -35,9 +35,12 @@ const updateSaaSSettings = async (req, res) => {
         let { plans } = req.body;
         let settings = await SaaSSettings.findOne({});
         if (!settings) settings = new SaaSSettings({ plans });
-        else settings.plans = plans; // 👈 Just drop the data in normally!
+        else {
+            settings.plans = plans; 
+            settings.markModified('plans'); // 🌟 WAKE UP MONGOOSE!
+        }
         
-        // 🔥 The Vault Guard (in your Model) automatically translates this during save()!
+        // 🔥 The Vault Guard automatically translates this during save()!
         const updatedSettings = await settings.save();
 
         const flatResponse = updatedSettings.toObject ? updatedSettings.toObject() : updatedSettings;
@@ -52,7 +55,11 @@ const updateSaaSBranding = async (req, res) => {
         let settings = await SaaSSettings.findOne({});
         if (!settings) { settings = new SaaSSettings({ plans: [] }); }
 
-        if (req.body.platformName) settings.platformName = req.body.platformName; // 👈 Just drop the data in normally!
+        if (req.body.platformName) {
+            settings.platformName = req.body.platformName;
+            settings.markModified('platformName'); // 🌟 WAKE UP MONGOOSE!
+        }
+        
         if (req.body.platformColor) settings.platformColor = req.body.platformColor;
         
         // 🌟 THE RESTORED MULTER FIX
@@ -69,7 +76,8 @@ const updateSaaSBranding = async (req, res) => {
             try { incomingPlans = JSON.parse(incomingPlans); } catch(e) { incomingPlans = null; }
         }
         if (incomingPlans && Array.isArray(incomingPlans)) {
-            settings.plans = incomingPlans; // 👈 Just drop the data in normally!
+            settings.plans = incomingPlans; 
+            settings.markModified('plans'); // 🌟 WAKE UP MONGOOSE!
         }
 
         // 🔥 The Vault Guard automatically translates this during save()!

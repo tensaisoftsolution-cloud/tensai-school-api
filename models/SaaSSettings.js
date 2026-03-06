@@ -10,13 +10,11 @@ const saasSettingsSchema = new mongoose.Schema({
 }, { strict: false, timestamps: true });
 
 // 🛡️ THE VAULT GUARD (Pre-Save Interceptor)
-// This runs automatically every time ANY controller calls settings.save()!
-saasSettingsSchema.pre('save', async function(next) {
+saasSettingsSchema.pre('save', async function() {
     try {
         console.log("🛡️ Vault Guard Activated: Checking for untranslated text...");
 
         // 1. Translate Platform Name
-        // We check if it's a normal string AND make sure it's not already a JSON string!
         if (this.isModified('platformName') && typeof this.platformName === 'string' && !this.platformName.startsWith('{')) {
             const translated = await autoTranslateObject(this.platformName);
             this.platformName = typeof translated === 'object' ? JSON.stringify(translated) : translated;
@@ -42,10 +40,9 @@ saasSettingsSchema.pre('save', async function(next) {
         }
         
         console.log("✅ Vault Guard: Data is clean and translated. Locking vault!");
-        next(); // This tells MongoDB to officially save the data!
+        // 🌟 REMOVED next() - Async functions in Mongoose don't need it and it causes hangs!
     } catch (error) {
         console.error("🛡️ Vault Guard Error:", error);
-        next(); // If translation fails, just save the English text so the app doesn't crash!
     }
 });
 
