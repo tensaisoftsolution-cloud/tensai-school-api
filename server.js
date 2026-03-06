@@ -49,6 +49,33 @@ const saasSettingsRoutes = require('./routes/saasSettingsRoutes');
 const emergencyRoutes = require('./routes/emergencyRoutes');
 const saasUpgradeRoutes = require('./routes/saasUpgradeRoutes');
 
+// 🛡️ THE GLOBAL TITANIUM INTERCEPTOR 🛡️
+// This destroys every translation ghost in the entire app before it reaches React!
+const deepFlatten = (data) => {
+    if (data === null || data === undefined) return data;
+    let current = data;
+    while (typeof current === 'string' && current.startsWith('{')) {
+        try { current = JSON.parse(current); } catch(e) { break; }
+    }
+    if (Array.isArray(current)) return current.map(item => deepFlatten(item));
+    if (typeof current === 'object') {
+        if ('ar' in current || 'fr' in current || 'en' in current) {
+            let val = current.en || current.fr || current.ar || "";
+            return deepFlatten(val); 
+        }
+        let cleanObj = {};
+        for (let key in current) cleanObj[key] = deepFlatten(current[key]);
+        return cleanObj;
+    }
+    return current;
+};
+
+
+// -------------------------------------------------
+
+// Your routes should be down here!
+// app.use('/api/auth', authRoutes);
+// etc...
 // Connect to Database
 connectDB();
 
@@ -92,6 +119,23 @@ app.use('/archives',
     express.static(path.join(__dirname, 'archives')), 
     serveIndex(path.join(__dirname, 'archives'), { icons: true })
 );
+
+// Intercept EVERY single API response leaving the server
+app.use((req, res, next) => {
+    const originalJson = res.json;
+    res.json = function (data) {
+        try {
+            // Safely strip Mongoose formatting and run the Titanium Scanner
+            let safeData = JSON.parse(JSON.stringify(data.toObject ? data.toObject() : data));
+            const cleanData = deepFlatten(safeData);
+            return originalJson.call(this, cleanData);
+        } catch (error) {
+            // If something goes wrong, just send the normal data
+            return originalJson.call(this, data);
+        }
+    };
+    next();
+});
 
 // Mount Routes
 app.use('/api/users', userRoutes);
