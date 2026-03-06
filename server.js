@@ -120,22 +120,51 @@ app.use('/archives',
     serveIndex(path.join(__dirname, 'archives'), { icons: true })
 );
 
-// Intercept EVERY single API response leaving the server
+// 🛡️ THE BILINGUAL TITANIUM INTERCEPTOR 🛡️
 app.use((req, res, next) => {
+    // 1. Guess what language the React frontend is asking for!
+    // It checks 'x-language' custom header, or standard 'accept-language', and defaults to 'en'
+    const langHeader = req.headers['x-language'] || req.headers['accept-language'] || 'en';
+    const reqLang = langHeader.slice(0, 2).toLowerCase(); // extracts 'en', 'fr', or 'ar'
+
+    // 2. The Scanner now knows which language to look for!
+    const deepFlatten = (data, lang) => {
+        if (data === null || data === undefined) return data;
+        let current = data;
+        
+        while (typeof current === 'string' && current.startsWith('{')) {
+            try { current = JSON.parse(current); } catch(e) { break; }
+        }
+        
+        if (Array.isArray(current)) return current.map(item => deepFlatten(item, lang));
+        
+        if (typeof current === 'object') {
+            if ('ar' in current || 'fr' in current || 'en' in current) {
+                // 🌟 MAGIC: Try the requested language FIRST. If missing, fallback to English!
+                let val = current[lang] || current.en || current.fr || current.ar || "";
+                return deepFlatten(val, lang); 
+            }
+            let cleanObj = {};
+            for (let key in current) cleanObj[key] = deepFlatten(current[key], lang);
+            return cleanObj;
+        }
+        return current;
+    };
+
     const originalJson = res.json;
     res.json = function (data) {
         try {
-            // Safely strip Mongoose formatting and run the Titanium Scanner
             let safeData = JSON.parse(JSON.stringify(data.toObject ? data.toObject() : data));
-            const cleanData = deepFlatten(safeData);
+            // 3. Pass the requested language to the scanner!
+            const cleanData = deepFlatten(safeData, reqLang);
             return originalJson.call(this, cleanData);
         } catch (error) {
-            // If something goes wrong, just send the normal data
             return originalJson.call(this, data);
         }
     };
     next();
 });
+// -------------------------------------------------
 
 // Mount Routes
 app.use('/api/users', userRoutes);
