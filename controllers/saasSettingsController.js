@@ -1,4 +1,5 @@
 const SaaSSettings = require('../models/SaaSSettings');
+const { syncToDictionary } = require('./translationController');
 
 // @desc    Get SaaS Settings (Subscription Plans)
 // @route   GET /api/auth/saas-settings
@@ -31,6 +32,18 @@ const updateSaaSSettings = async (req, res) => {
 
     const updatedSettings = await settings.save();
     res.json(updatedSettings);
+
+    if (req.body.platformName) {
+    console.log("🔥 Triggering Translation Helper for Platform Name:", req.body.platformName);
+    await syncToDictionary(req.body.platformName, "System");
+}
+
+if (incomingPlans && Array.isArray(incomingPlans)) {
+    for (let plan of incomingPlans) {
+        if (plan.name) await syncToDictionary(plan.name, "Plan");
+    }
+}
+
   } catch (error) {
     res.status(500).json({ message: 'Server Error' });
   }

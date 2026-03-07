@@ -98,7 +98,10 @@ const register = async (req, res) => {
       await Log.create({ action: "Registered New School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Created school: ${schoolName} (${email})` });
      
       // 🌟 THE MAGIC TRIGGER: Silently translate the school name in the background!
-      if (schoolName) syncToDictionary(schoolName, "School");
+      if (schoolName) {
+      console.log("🔥 Triggering Translation Helper for:", schoolName);
+      await syncToDictionary(schoolName, "School");
+     }
       res.status(201).json({
         message: "✅ New School Registered Successfully!",
         user: { _id: user._id, name: user.name, email: user.email, role: user.role, permissions: user.permissions, token: generateToken(user._id) },
