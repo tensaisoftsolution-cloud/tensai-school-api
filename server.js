@@ -48,6 +48,8 @@ const templateRoutes = require('./routes/templateRoutes');
 const saasSettingsRoutes = require('./routes/saasSettingsRoutes');
 const emergencyRoutes = require('./routes/emergencyRoutes');
 const translationRoutes = require('./routes/translationRoutes');
+const translationPlugin = require('./utils/translationPlugin');
+mongoose.plugin(translationPlugin);
 
 // Connect to Database
 connectDB();
