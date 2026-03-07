@@ -1,4 +1,3 @@
-const mongoose = require('mongoose');
 const dotenv = require("dotenv");
 dotenv.config();
 
@@ -48,9 +47,6 @@ const securityRoutes = require('./routes/securityRoutes');
 const templateRoutes = require('./routes/templateRoutes');
 const saasSettingsRoutes = require('./routes/saasSettingsRoutes');
 const emergencyRoutes = require('./routes/emergencyRoutes');
-const translationRoutes = require('./routes/translationRoutes');
-const translationPlugin = require('./utils/translationPlugin');
-mongoose.plugin(translationPlugin);
 
 // Connect to Database
 connectDB();
@@ -132,7 +128,6 @@ app.use('/api/security', require('./routes/securityRoutes'));
 app.use('/api/templates', require('./routes/templateRoutes'));
 app.use('/api/auth/saas-settings', saasSettingsRoutes);
 app.use('/api/emergency', emergencyRoutes);
-app.use('/api/translations', translationRoutes);
 
 app.get("/", (req, res) => {
   res.send("API is running...");
