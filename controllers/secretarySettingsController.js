@@ -54,7 +54,9 @@ const updateSecretarySettings = async (req, res) => {
         }
 
         // 🛡️ CHECK 2: CLASSES 
-        const extractClasses = (levels) => levels?.flatMap(l => l.divisions?.flatMap(d => d.classes)) || [];
+        // 🌟 UPDATED: Drill down through the new 'years' layer!
+        const extractClasses = (levels) => levels?.flatMap(l => l.divisions?.flatMap(d => (d.years ? d.years.flatMap(y => y.classes) : d.classes) || [])) || [];
+        
         const oldClasses = extractClasses(oldSettings.educationLevels);
         const newClasses = extractClasses(req.body.educationLevels);
         const removedClasses = oldClasses.filter(c => !newClasses.includes(c));

@@ -1,9 +1,16 @@
 const mongoose = require('mongoose');
 
+// 🌟 NEW: The Missing Link (Year / Niveau)
+const yearSchema = new mongoose.Schema({
+  name: { type: String, required: true }, 
+  classes: { type: [String], default: [] } 
+});
+
 // Sub-schemas for the Education Pyramid
 const divisionSchema = new mongoose.Schema({
   name: { type: String, required: true }, 
-  classes: { type: [String], default: [] } 
+  // 🌟 REPLACED: 'classes' is now 'years'
+  years: { type: [yearSchema], default: [] } 
 });
 
 const levelSchema = new mongoose.Schema({
