@@ -50,5 +50,31 @@ const saveTranslation = async (req, res) => {
         res.status(500).json({ message: "Error saving translation" });
     }
 };
+// 🌟 NEW: THE AUTO-POPULATOR HELPER
+// This runs silently in the background. It doesn't need a req/res!
+const syncToDictionary = async (originalText, category = "general") => {
+    if (!originalText || typeof originalText !== 'string') return;
+    
+    try {
+        // 1. Check if we already translated this word
+        let existing = await Translation.findOne({ originalText });
+        if (existing) return; // We already know it, do nothing!
 
-module.exports = { getAllTranslations, saveTranslation };
+        // 2. If it's brand new, translate it!
+        const translatedObj = await autoTranslateObject(originalText);
+        
+        // 3. Save it to the Vault
+        await Translation.create({
+            originalText,
+            ar: translatedObj.ar || "",
+            fr: translatedObj.fr || "",
+            en: translatedObj.en || originalText,
+            category
+        });
+        console.log(`✅ Dictionary Auto-Synced: "${originalText}"`);
+    } catch (error) {
+        console.error("Dictionary Sync Failed for:", originalText);
+    }
+};
+
+module.exports = { getAllTranslations, saveTranslation, syncToDictionary };

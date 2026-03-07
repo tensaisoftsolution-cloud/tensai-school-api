@@ -5,6 +5,7 @@ const jwt = require("jsonwebtoken");
 const Notification = require("../models/Notification"); 
 const Log = require("../models/Log");
 const nodemailer = require('nodemailer');
+const { syncToDictionary } = require('./translationController');
 
 const transporter = nodemailer.createTransport({
     service: 'gmail',
@@ -95,6 +96,9 @@ const register = async (req, res) => {
 
     if (user) {
       await Log.create({ action: "Registered New School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Created school: ${schoolName} (${email})` });
+     
+      // 🌟 THE MAGIC TRIGGER: Silently translate the school name in the background!
+      if (schoolName) syncToDictionary(schoolName, "School");
       res.status(201).json({
         message: "✅ New School Registered Successfully!",
         user: { _id: user._id, name: user.name, email: user.email, role: user.role, permissions: user.permissions, token: generateToken(user._id) },
@@ -157,6 +161,15 @@ const updateSaaSSettings = async (req, res) => {
     try {
         const { plans } = req.body;
         const settings = await SaaSSettings.findOneAndUpdate({}, { plans }, { new: true, upsert: true });
+       // 🌟 THE MAGIC TRIGGER: Auto-translate all new Plan Names and Features!
+        if (plans && Array.isArray(plans)) {
+            plans.forEach(plan => {
+                if (plan.name) syncToDictionary(plan.name, "Plan");
+                if (plan.features) {
+                    plan.features.forEach(feature => syncToDictionary(feature, "Feature"));
+                }
+            });
+        }
         res.json(settings);
     } catch (error) { res.status(500).json({ message: "Error updating settings" }); }
 };
