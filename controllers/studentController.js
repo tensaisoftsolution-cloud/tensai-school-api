@@ -1,5 +1,5 @@
 const User = require('../models/User');
-const Notification = require('../models/Notification'); // 🌟 THE FIX: IMPORT ADDED HERE!
+const Notification = require('../models/Notification'); 
 const { createLog } = require('./logController');
 const xlsx = require('xlsx');
 const fs = require('fs');
@@ -49,21 +49,21 @@ const getValue = (row, ...candidates) => {
     return "";
 };
 
-const generateWelcomeEmail = (name, role, email, password, schoolName) => {
+// 🌟 THE UPGRADED STUDENT EMAIL (WITH SAAS BRANDING)
+const generateStudentWelcomeEmail = (name, email, password, schoolName) => {
     return `
     <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
+        <div style="text-align: center; margin-bottom: 20px;">
+            <h1 style="color: #4f46e5; margin: 0; font-size: 28px; font-weight: 900; letter-spacing: -1px;">Tensai <span style="color: #f59e0b;">ERP</span></h1>
+        </div>
         <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #4f46e5;">
             <h2 style="color: #1e1b4b; margin-top: 0; font-size: 24px; text-align: center;">Welcome to ${schoolName}</h2>
             <p style="color: #475569; font-size: 16px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
-            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Your account has been successfully registered in our system. Below are your official login credentials to access the <strong>${role} Portal</strong>:</p>
+            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Your student account has been successfully registered. Below are your official login credentials to access the <strong>Student Portal</strong>:</p>
             
             <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; border: 1px solid #e2e8f0; text-align: center;">
                 <p style="margin: 0 0 10px 0; color: #334155; font-size: 16px;"><strong>Email (ID):</strong> <span style="color: #2563eb;">${email}</span></p>
                 <p style="margin: 0; color: #334155; font-size: 16px;"><strong>Password:</strong> <span style="font-family: monospace; background: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 1px;">${password}</span></p>
-            </div>
-
-            <div style="background-color: #fffbeb; border-left: 4px solid #f59e0b; padding: 15px; margin-bottom: 25px;">
-                <p style="margin: 0; color: #92400e; font-size: 14px;">⚠️ <strong>Security Notice:</strong> Please change your password immediately upon your first login for account safety.</p>
             </div>
             
             <div style="text-align: center; margin-top: 30px;">
@@ -71,7 +71,72 @@ const generateWelcomeEmail = (name, role, email, password, schoolName) => {
             </div>
             
             <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 30px 0;" />
-            <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 0;">This is an automated message from Tensai School ERP. Please do not reply.</p>
+            <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 0;">Powered by Tensai School ERP. Please do not reply.</p>
+        </div>
+    </div>
+    `;
+};
+
+// 🌟 THE UPGRADED PARENT EMAIL (WITH SAAS BRANDING & FINANCIAL BILL)
+const generateParentWelcomeEmail = (name, email, password, schoolName, billDetails, studentName) => {
+    const extraFeesHtml = (billDetails.extraFees || []).map(fee => `
+        <tr>
+            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">${fee.name}</td>
+            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; text-align: right; color: #475569;">${fee.fee} DA</td>
+        </tr>
+    `).join('');
+
+    const balance = billDetails.totalAmount - billDetails.amountPaid;
+    const balanceColor = balance > 0 ? '#dc2626' : '#16a34a';
+
+    return `
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
+        <div style="text-align: center; margin-bottom: 20px;">
+            <h1 style="color: #4f46e5; margin: 0; font-size: 28px; font-weight: 900; letter-spacing: -1px;">Tensai <span style="color: #f59e0b;">ERP</span></h1>
+        </div>
+        <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #f59e0b;">
+            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 24px; text-align: center;">Welcome to ${schoolName}</h2>
+            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
+            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Your Parent account has been successfully registered for <strong>${studentName}</strong>. Below are your official login credentials:</p>
+            
+            <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; border: 1px solid #e2e8f0; text-align: center;">
+                <p style="margin: 0 0 10px 0; color: #334155; font-size: 16px;"><strong>Email (ID):</strong> <span style="color: #2563eb;">${email}</span></p>
+                <p style="margin: 0; color: #334155; font-size: 16px;"><strong>Password:</strong> <span style="font-family: monospace; background: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 1px;">${password}</span></p>
+            </div>
+
+            <div style="margin-top: 30px; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+                <div style="background-color: #f8fafc; padding: 15px 20px; border-bottom: 1px solid #e2e8f0;">
+                    <h3 style="margin: 0; color: #334155; font-size: 16px;">Initial Registration Bill</h3>
+                </div>
+                <div style="padding: 20px;">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+                        <tr>
+                            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Base Fee</td>
+                            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; text-align: right; color: #475569;">${billDetails.baseFee} DA</td>
+                        </tr>
+                        ${extraFeesHtml}
+                        <tr>
+                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; font-size: 16px;">Total Amount</td>
+                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; text-align: right; font-size: 16px;">${billDetails.totalAmount} DA</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px 0; font-weight: bold; color: #16a34a;">Amount Paid</td>
+                            <td style="padding: 8px 0; font-weight: bold; color: #16a34a; text-align: right;">${billDetails.amountPaid} DA</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px 0; font-weight: 900; color: ${balanceColor}; font-size: 16px;">Balance Due</td>
+                            <td style="padding: 8px 0; font-weight: 900; color: ${balanceColor}; text-align: right; font-size: 16px;">${balance} DA</td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+            
+            <div style="text-align: center; margin-top: 30px;">
+                <a href="https://tensai-school.com" style="display: inline-block; background-color: #f59e0b; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 16px; box-shadow: 0 4px 6px rgba(245, 158, 11, 0.2);">Access Parent Portal</a>
+            </div>
+            
+            <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 30px 0;" />
+            <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 0;">Powered by Tensai School ERP. Please do not reply.</p>
         </div>
     </div>
     `;
@@ -404,14 +469,27 @@ const createStudent = async (req, res) => {
         await createLog(schoolId, req.user.name, actorRole, 'Register Student', `Enrolled: ${student.name}`);
     }
 
+    // 🌟 EMAIL FIRING LOGIC WITH NEW SAAS BRANDED TEMPLATES
     setTimeout(async () => {
         if (isNewParent && parentToEmail && parentToEmail.email) {
-            const parentHtml = generateWelcomeEmail(parentToEmail.name, 'Parent', parentToEmail.email, parentPassword, schoolName);
+            const parentHtml = generateParentWelcomeEmail(
+                parentToEmail.name, 
+                parentToEmail.email, 
+                parentPassword, 
+                schoolName,
+                paymentObj,
+                student.name
+            );
             try { await sendEmail({ email: parentToEmail.email, subject: `Welcome to ${schoolName} - Parent Portal`, html: parentHtml }); } catch (e) { console.error("Parent Email Failed"); }
         }
         
         if (req.body.email && req.body.email.includes('@')) {
-            const studentHtml = generateWelcomeEmail(student.name, 'Student', req.body.email.trim(), studentPassword, schoolName);
+            const studentHtml = generateStudentWelcomeEmail(
+                student.name, 
+                req.body.email.trim(), 
+                studentPassword, 
+                schoolName
+            );
             try { await sendEmail({ email: req.body.email.trim(), subject: `Welcome to ${schoolName} - Student Portal`, html: studentHtml }); } catch (e) { console.error("Student Email Failed"); }
         }
     }, 1000);
@@ -538,6 +616,13 @@ const updateStudent = async (req, res) => {
                 targetParent.name = updates.parentName;
                 parentNeedsSave = true;
             }
+            
+            // 🌟 FIXED: We are now pulling the Arabic parent name into the Parent's profile!
+            if (updates.parentNameAr && updates.parentNameAr !== targetParent.nameAr) {
+                targetParent.nameAr = updates.parentNameAr;
+                parentNeedsSave = true;
+            }
+            
             if (updates.parentPhone && updates.parentPhone !== targetParent.phone) {
                 targetParent.phone = updates.parentPhone;
                 parentNeedsSave = true;
@@ -560,8 +645,10 @@ const updateStudent = async (req, res) => {
             );
 
         } else if (newEmail) {
+            // 🌟 FIXED: When creating a brand new Parent via Update form, we inject nameAr!
             const newParent = await User.create({
                 name: updates.parentName || student.parentName || 'Parent',
+                nameAr: updates.parentNameAr || student.parentNameAr || '',
                 email: newEmail,
                 phone: updates.parentPhone || student.parentPhone || '',
                 password: updates.parentPassword || 'password123',
@@ -834,13 +921,12 @@ const publicApply = async (req, res) => {
         schoolCertificate: getPathSecured('schoolCertificate')
     });
 
-    // 🌟 THE MISSING NOTIFICATION: Alert the Secretary!
     try {
         await Notification.create({
             title: "🔔 طلب تسجيل جديد / New Admission Request",
             message: `تم استلام طلب تسجيل جديد للتلميذ: ${applicant.nameAr || applicant.name}. يرجى مراجعة قائمة طلبات التسجيل.`,
             type: "info",
-            targetAudience: "secretarys", // This will perfectly target anyone with the 'secretary' role
+            targetAudience: "secretarys",
             sender: "System ERP",
             isReadBy: []
         });
