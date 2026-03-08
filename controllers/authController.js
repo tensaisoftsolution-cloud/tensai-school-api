@@ -91,7 +91,7 @@ const register = async (req, res) => {
         }
     }
 
-    // 🌟 PERFECTED LOGO CATCHER (Thanks to the Route fix!)
+    // 🌟 PERFECTED LOGO CATCHER
     let schoolLogoPath = "";
     if (req.file) {
         schoolLogoPath = req.file.path.replace(/\\/g, '/');
@@ -199,10 +199,11 @@ const register = async (req, res) => {
                      .text(`NIS: ${saas.nisNumber || '-'}`, 50, doc.y + 2)
                      .text(`Art: ${saas.articleNumber || '-'}`, 50, doc.y + 2);
 
-                  // 🏫 3. HEADER RIGHT: CLIENT INFO + NOW WITH LOGO
+                  // 🏫 3. HEADER RIGHT: CLIENT INFO (WITH PROPORTIONAL LOGO SIZE)
                   let rightY = 50;
                   if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
-                      safeDrawImage(localSchoolLogo, 445, rightY, { width: 100, height: 45, align: 'right' });
+                      // 🌟 FIX 1: 'fit' maintains actual scale, no more stretching!
+                      safeDrawImage(localSchoolLogo, 445, rightY, { fit: [100, 45], align: 'right' });
                       rightY += 55;
                   }
                   doc.font('Helvetica-Bold').fontSize(10).fillColor('#3b82f6').text('Facturé à:', 250, rightY, { align: 'right', width: 295 });
@@ -240,14 +241,16 @@ const register = async (req, res) => {
                   doc.font('Helvetica').text(`${planDurationForEmail || 12} Mois`, 300, rowTop + 16, { width: 100, align: 'center' });
                   doc.font('Helvetica-Bold').fillColor('#0f172a').fontSize(13).text(`${Number(planPriceForEmail || 0).toLocaleString()} DA`, 400, rowTop + 15, { width: 130, align: 'right' });
 
-                  // ✍️ 7. STAMP & SIGNATURE
+                  // ✍️ 7. STAMP & SIGNATURE (OVERLAPPING FIX)
                   doc.moveDown(4);
                   const signY = doc.y;
                   doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, signY, { width: 195, align: 'center' });
                   const stampPath = saas.electronicStamp ? path.join(__dirname, '../', saas.electronicStamp) : null;
                   const sigPath = saas.electronicSignature ? path.join(__dirname, '../', saas.electronicSignature) : null;
-                  if (stampPath) safeDrawImage(stampPath, 370, signY + 20, { width: 70 });
-                  if (sigPath) safeDrawImage(sigPath, 440, signY + 30, { width: 100 });
+                  
+                  // 🌟 FIX 2: Draw stamp FIRST, then overlap the signature ON TOP of it perfectly
+                  if (stampPath) safeDrawImage(stampPath, 400, signY + 15, { width: 80 });
+                  if (sigPath) safeDrawImage(sigPath, 415, signY + 25, { width: 110 });
 
                   // 📞 8. BOTTOM FOOTER SPLIT
                   const footerY = 730; 
