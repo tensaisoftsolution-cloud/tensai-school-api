@@ -66,7 +66,8 @@ const login = async (req, res) => {
 
 const register = async (req, res) => {
   try {
-    const { name, email, password, schoolName, schoolAddress, schoolPhone, subscriptionPlanId } = req.body;
+    // 🌟 FIX 1: ADDED schoolWilaya SO IT ACTUALLY SAVES!
+    const { name, email, password, schoolName, schoolAddress, schoolWilaya, schoolPhone, subscriptionPlanId } = req.body;
     const userExists = await User.findOne({ email });
     if (userExists) return res.status(400).json({ message: "User already exists" });
 
@@ -90,12 +91,18 @@ const register = async (req, res) => {
         }
     }
 
+    // 🌟 FIX 2: BULLETPROOF LOGO EXTRACTOR
     let schoolLogoPath = "";
-    if (req.file) schoolLogoPath = extractUploadPath(req.file.path);
-    else if (req.body.schoolLogo) schoolLogoPath = extractUploadPath(req.body.schoolLogo);
+    if (req.file) {
+        schoolLogoPath = extractUploadPath(req.file.path);
+    } else if (req.files && req.files.schoolLogo && req.files.schoolLogo[0]) {
+        schoolLogoPath = extractUploadPath(req.files.schoolLogo[0].path);
+    } else if (req.body.schoolLogo) {
+        schoolLogoPath = extractUploadPath(req.body.schoolLogo);
+    }
 
     const user = await User.create({
-      name, email, password, role: "director", schoolName, schoolAddress, schoolPhone, subscription: subData, isActive: true,
+      name, email, password, role: "director", schoolName, schoolAddress, schoolWilaya, schoolPhone, subscription: subData, isActive: true,
       schoolLogo: schoolLogoPath
     });
 
@@ -109,7 +116,6 @@ const register = async (req, res) => {
                   const saas = await SaaSSettings.findOne({}) || {};
                   const mainOffice = saas.offices && saas.offices.length > 0 ? saas.offices[0] : {};
                   
-                  // Initialize PDF
                   const doc = new PDFDocument({ size: 'A4', margin: 50 });
                   const buffers = [];
                   doc.on('data', buffers.push.bind(buffers));
@@ -118,7 +124,6 @@ const register = async (req, res) => {
                       const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
                       const logoUrl = getFullUrl(saas.platformLogo);
 
-                      // 📧 HTML EMAIL BODY (Unchanged, remains clean)
                       const emailHtml = `
                       <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: auto; background-color: #f8fafc; padding: 20px; color: #334155;">
                           <div style="text-align: center; padding: 30px; background-color: #ffffff; border-radius: 12px 12px 0 0; border-bottom: 4px solid ${saas.platformColor || '#2563eb'};">
@@ -145,7 +150,7 @@ const register = async (req, res) => {
                           </div>
                           <div style="text-align: center; padding: 20px; color: #94a3b8; font-size: 12px;">
                               <p style="margin: 5px 0;">📍 ${mainOffice.address || '-'} - ${mainOffice.wilaya || '-'}</p>
-                              <p style="margin: 5px 0;">📞 ${mainOffice.mobile || mainOffice.whatsapp || '-'} &nbsp;|&nbsp; ✉️ ${saas.supportEmail || mainOffice.email || '-'}</p>
+                              <p style="margin: 5px 0;">📞 ${mainOffice.mobile || mainOffice.whatsapp || '-'} &nbsp;|&nbsp; ✉️ ${saas.supportEmail || mainOffice.email || 'support@tensai-erp.com'}</p>
                               <p style="margin: 15px 0 0 0;">&copy; ${new Date().getFullYear()} ${saas.platformName || 'Tensai ERP'}. Tous droits réservés.</p>
                           </div>
                       </div>
@@ -165,7 +170,7 @@ const register = async (req, res) => {
                   });
 
                   // =========================================================
-                  // 📄 DRAWING THE PROFESSIONAL PDF INVOICE
+                  // 📄 100% PERFECTED PROFESSIONAL PDF INVOICE
                   // =========================================================
                   const safeDrawImage = (imgPath, x, y, options) => {
                       if (imgPath && fs.existsSync(imgPath)) {
@@ -176,110 +181,96 @@ const register = async (req, res) => {
                   const saasLogoPath = saas.platformLogo ? path.join(__dirname, '../', saas.platformLogo) : null;
                   const localSchoolLogo = schoolLogoPath ? path.join(__dirname, '../', schoolLogoPath) : null;
 
-                  // 💧 1. WATERMARK (Centered behind text, opacity increased for visibility)
+                  // 💧 WATERMARK
                   if (saasLogoPath && fs.existsSync(saasLogoPath)) {
                       doc.save();
-                      doc.opacity(0.15); // 🌟 INCREASED FROM 0.06 TO 0.15
-                      // Center of A4 (595x842). Image width 300px.
+                      doc.opacity(0.15); // Perfectly visible but not intrusive
                       doc.image(saasLogoPath, 147, 270, { width: 300 });
                       doc.restore();
                   }
 
-                  // 🏢 2. HEADER LEFT: SaaS Company Info
+                  // 🏢 TOP LEFT: SAAS INFO
                   let leftY = 50;
                   if (saasLogoPath && fs.existsSync(saasLogoPath)) {
-                      safeDrawImage(saasLogoPath, 50, leftY, { height: 45 });
-                      leftY += 55;
+                      safeDrawImage(saasLogoPath, 50, leftY, { height: 40 });
+                      leftY += 50;
                   }
-                  
                   doc.font('Helvetica-Bold').fontSize(16).fillColor('#0f172a').text(saas.platformName || 'Tensai ERP', 50, leftY);
                   doc.font('Helvetica').fontSize(9).fillColor('#475569')
-                     .text(`RC: ${saas.registerCommerceNumber || '-'}`, 50, doc.y + 5)
+                     .text(`RC: ${saas.registerCommerceNumber || '-'}`, 50, doc.y + 4)
                      .text(`NIF: ${saas.nifNumber || '-'}`, 50, doc.y + 2)
                      .text(`NIS: ${saas.nisNumber || '-'}`, 50, doc.y + 2)
                      .text(`Art: ${saas.articleNumber || '-'}`, 50, doc.y + 2);
 
-                  // 🏫 3. HEADER RIGHT: Client (School) Info
+                  // 🏫 TOP RIGHT: CLIENT INFO
                   let rightY = 50;
                   if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
-                      // Float right side
-                      safeDrawImage(localSchoolLogo, 445, rightY, { width: 100, height: 45, align: 'right' });
-                      rightY += 55;
+                      safeDrawImage(localSchoolLogo, 445, rightY, { width: 100, height: 40, align: 'right' });
+                      rightY += 50;
                   }
-                  
-                  doc.font('Helvetica-Bold').fontSize(11).fillColor('#64748b').text('Facturé à:', 250, rightY, { align: 'right', width: 295 });
-                  doc.font('Helvetica-Bold').fontSize(12).fillColor('#0f172a').text(schoolName, 250, doc.y + 3, { align: 'right', width: 295 });
-                  doc.font('Helvetica').fontSize(10).fillColor('#334155')
-                     .text(`Directeur: ${name}`, 250, doc.y + 2, { align: 'right', width: 295 })
-                     .text(`Email: ${email}`, 250, doc.y + 2, { align: 'right', width: 295 });
-                  if (schoolPhone) {
-                      doc.text(`Tel: ${schoolPhone}`, 250, doc.y + 2, { align: 'right', width: 295 });
-                  }
+                  doc.font('Helvetica-Bold').fontSize(10).fillColor('#3b82f6').text('Facturé à:', 250, rightY, { align: 'right', width: 295 });
+                  doc.font('Helvetica-Bold').fontSize(14).fillColor('#0f172a').text(schoolName, 250, doc.y + 4, { align: 'right', width: 295 });
+                  doc.font('Helvetica').fontSize(10).fillColor('#475569')
+                     .text(`Directeur: ${name}`, 250, doc.y + 3, { align: 'right', width: 295 })
+                     .text(`Email: ${email}`, 250, doc.y + 2, { align: 'right', width: 295 })
+                     .text(`Wilaya: ${schoolWilaya || '-'}`, 250, doc.y + 2, { align: 'right', width: 295 });
 
-                  // 🧾 4. INVOICE TITLE & META
-                  doc.moveDown(5);
-                  let titleY = doc.y;
-                  
-                  // Ensure title starts cleanly below both headers
-                  if (titleY < 180) titleY = 180; 
+                  // ➖ BEAUTIFUL SEPARATOR LINE
+                  doc.moveDown(2);
+                  let lineY = Math.max(doc.y, 170); // Ensure it drops below both headers safely
+                  doc.moveTo(50, lineY).lineTo(545, lineY).lineWidth(2).strokeColor('#3b82f6').stroke();
+                  doc.moveTo(50, lineY + 3).lineTo(545, lineY + 3).lineWidth(0.5).strokeColor('#e2e8f0').stroke();
 
-                  doc.font('Helvetica-Bold').fontSize(22).fillColor('#0f172a').text('FACTURE D\'ABONNEMENT', 50, titleY, { align: 'center', letterSpacing: 1 });
+                  // 🧾 INVOICE TITLE
+                  doc.font('Helvetica-Bold').fontSize(22).fillColor('#0f172a').text('FACTURE D\'ABONNEMENT', 50, lineY + 25, { align: 'center', letterSpacing: 2 });
                   doc.font('Helvetica').fontSize(10).fillColor('#64748b')
                      .text(`Date: ${new Date().toLocaleDateString('fr-FR')}`, 50, doc.y + 8, { align: 'center' })
                      .text(`N°: INV-${Math.floor(100000 + Math.random() * 900000)}`, 50, doc.y + 3, { align: 'center' });
 
-                  // 📊 5. TABLE
+                  // 📊 TABLE
                   doc.moveDown(3);
                   const tableTop = doc.y;
-                  
-                  // Table Header
-                  doc.rect(50, tableTop, 495, 30).fillAndStroke('#0f172a', '#0f172a');
+                  doc.rect(50, tableTop, 495, 35).fillAndStroke('#0f172a', '#0f172a');
                   doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(11);
-                  doc.text('Description du Forfait', 60, tableTop + 9);
-                  doc.text('Durée', 300, tableTop + 9, { width: 100, align: 'center' });
-                  doc.text('Montant (DA)', 400, tableTop + 9, { width: 135, align: 'right' });
+                  doc.text('Description du Forfait', 65, tableTop + 12);
+                  doc.text('Durée', 300, tableTop + 12, { width: 100, align: 'center' });
+                  doc.text('Montant (DA)', 400, tableTop + 12, { width: 130, align: 'right' });
 
-                  // Table Row
-                  const rowTop = tableTop + 30;
-                  doc.rect(50, rowTop, 495, 40).stroke('#e2e8f0');
+                  const rowTop = tableTop + 35;
+                  doc.rect(50, rowTop, 495, 45).fillAndStroke('#f8fafc', '#e2e8f0');
                   doc.fillColor('#334155').font('Helvetica-Bold').fontSize(11);
-                  doc.text(planNameForEmail, 60, rowTop + 14);
-                  doc.font('Helvetica').text(`${planDurationForEmail} Mois`, 300, rowTop + 14, { width: 100, align: 'center' });
-                  doc.font('Helvetica-Bold').text(`${Number(planPriceForEmail).toLocaleString()} DA`, 400, rowTop + 14, { width: 135, align: 'right' });
+                  doc.text(planNameForEmail, 65, rowTop + 16);
+                  doc.font('Helvetica').text(`${planDurationForEmail} Mois`, 300, rowTop + 16, { width: 100, align: 'center' });
+                  doc.font('Helvetica-Bold').fillColor('#0f172a').fontSize(13).text(`${Number(planPriceForEmail).toLocaleString()} DA`, 400, rowTop + 15, { width: 130, align: 'right' });
 
-                  // ✍️ 6. STAMP & SIGNATURE (Right Aligned under table)
+                  // ✍️ STAMP & SIGNATURE
                   doc.moveDown(4);
                   const signY = doc.y;
                   doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, signY, { width: 195, align: 'center' });
-                  
                   const stampPath = saas.electronicStamp ? path.join(__dirname, '../', saas.electronicStamp) : null;
                   const sigPath = saas.electronicSignature ? path.join(__dirname, '../', saas.electronicSignature) : null;
-                  
                   if (stampPath) safeDrawImage(stampPath, 370, signY + 20, { width: 70 });
                   if (sigPath) safeDrawImage(sigPath, 440, signY + 30, { width: 100 });
 
-                  // 📞 7. BOTTOM FOOTER: Contacts & Finance (Fixed to bottom of page)
+                  // 📞 BOTTOM FOOTER: Contacts & Finance
                   const footerY = 730; 
                   doc.moveTo(50, footerY - 15).lineTo(545, footerY - 15).lineWidth(1).strokeColor('#e2e8f0').stroke();
                   
-                  // Footer Left: Address & Contact
+                  // Left Side (Contacts)
                   doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Contact & Support', 50, footerY);
                   doc.font('Helvetica').fillColor('#475569')
-                     .text(`${mainOffice.address || 'Adresse Non Définie'} - ${mainOffice.wilaya || 'Wilaya'}`, 50, footerY + 15)
+                     .text(`${mainOffice.address || 'Siège Social'} - ${mainOffice.wilaya || 'Algérie'}`, 50, footerY + 15)
                      .text(`Tel: ${mainOffice.mobile || mainOffice.whatsapp || '-'}`, 50, footerY + 28)
-                     // 🌟 DYNAMIC EMAIL
-                     .text(`Email: ${saas.supportEmail || mainOffice.email || '-'}`, 50, footerY + 41);
+                     .text(`Email: ${saas.supportEmail || mainOffice.email || 'support@tensai-erp.com'}`, 50, footerY + 41);
 
-                  // Footer Right: Bank Information
+                  // Right Side (Finance)
                   doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Coordonnées Bancaires', 250, footerY, { width: 295, align: 'right' });
                   doc.font('Helvetica').fillColor('#475569')
                      .text(`Banque (RIB): ${saas.bankAccount || '-'}`, 250, footerY + 15, { width: 295, align: 'right' })
                      .text(`Compte CCP: ${saas.ccpAccount || '-'}`, 250, footerY + 28, { width: 295, align: 'right' })
                      .text(`BaridiMob: ${saas.baridiNumber || '-'}`, 250, footerY + 41, { width: 295, align: 'right' });
 
-                  // Close Document to trigger the email send
                   doc.end();
-
               } catch (e) {
                   console.error("❌ PDF Generation Failed:", e);
               }
