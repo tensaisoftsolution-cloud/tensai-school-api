@@ -1,6 +1,14 @@
 const User = require('../models/User');
 const bcrypt = require("bcryptjs"); // 🌟 REQUIRED FOR MANUAL HASHING DURING UPDATE
 
+// 🌟 FIX: Path extractor to prevent Render's absolute paths from breaking image links!
+const extractUploadPath = (absolutePath) => {
+    if (!absolutePath) return "";
+    const normalized = absolutePath.replace(/\\/g, '/');
+    const uploadIndex = normalized.indexOf('uploads/');
+    return uploadIndex !== -1 ? normalized.substring(uploadIndex) : normalized;
+};
+
 // @desc    Get all Schools (Excluding Super Admin/Owner)
 // @route   GET /api/schools
 const getSchools = async (req, res) => {
@@ -21,7 +29,8 @@ const getSchools = async (req, res) => {
 // @desc    Create a New School (Director)
 // @route   POST /api/schools
 const createSchool = async (req, res) => {
-  const { name, email, password, schoolName, schoolWilaya, subscriptionPlan, phone, planName, planPrice, planDuration } = req.body;
+  // 🌟 FIX: Added 'schoolAddress' to destructuring so it doesn't get lost!
+  const { name, email, password, schoolName, schoolWilaya, schoolAddress, subscriptionPlan, phone, planName, planPrice, planDuration } = req.body;
 
   try {
     const userExists = await User.findOne({ email });
@@ -34,10 +43,18 @@ const createSchool = async (req, res) => {
       phone,
       role: 'director', // Force role to Director
       schoolName,
-      schoolWilaya,
+      schoolWilaya,     // 🌟 Wilaya is explicitly saved
+      schoolAddress,    // 🌟 Address is explicitly saved
       subscriptionStatus: 'Active',
       permissions: ['admissions', 'academic', 'comms', 'fees', 'hr_teachers', 'gate_access']
     };
+
+    // 🌟 FIX: Capture and save the School Logo perfectly on the VERY FIRST try!
+    if (req.file) {
+      userData.schoolLogo = extractUploadPath(req.file.path);
+    } else if (req.body.schoolLogo) {
+      userData.schoolLogo = extractUploadPath(req.body.schoolLogo);
+    }
 
     // 🌟 FIX: Inject full subscription object immediately on creation!
     if (planName) {
@@ -136,11 +153,11 @@ const updateSchool = async (req, res) => {
         updateData.password = await bcrypt.hash(req.body.password, salt);
     }
 
-    // Handle School Logo upload via Multer
+    // 🌟 FIX: Handle School Logo upload via Multer with the safety extractor!
     if (req.file) {
-      updateData.schoolLogo = req.file.path.replace(/\\/g, '/');
+      updateData.schoolLogo = extractUploadPath(req.file.path);
     } else if (req.body.schoolLogo) {
-      updateData.schoolLogo = req.body.schoolLogo;
+      updateData.schoolLogo = extractUploadPath(req.body.schoolLogo);
     }
 
     // 3. Use findByIdAndUpdate with strict:false!
