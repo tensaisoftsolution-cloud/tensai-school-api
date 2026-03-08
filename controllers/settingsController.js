@@ -1,16 +1,21 @@
-const SchoolSettings = require('../models/SchoolSettings');
+const SchoolSettings = require('../models/Settings'); // Or whatever you named your model!
 const User = require('../models/User'); 
 const SaaSSettings = require('../models/SaaSSettings'); 
 const { createLog } = require('./logController');
-const jwt = require('jsonwebtoken'); // 🌟 NEW: We need this to read the token manually!
+const jwt = require('jsonwebtoken');
+
+const extractUploadPath = (absolutePath) => {
+    if (!absolutePath) return "";
+    const normalized = absolutePath.replace(/\\/g, '/');
+    const uploadIndex = normalized.indexOf('uploads/');
+    return uploadIndex !== -1 ? normalized.substring(uploadIndex) : normalized;
+};
 
 // @desc    Get Settings
-// @route   GET /api/settings
 const getSettings = async (req, res) => {
   try {
     let user = null;
 
-    // 🌟 SMART TOKEN READER: Since this route is public, we manually check if a token was sent!
     if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
         try {
             const token = req.headers.authorization.split(' ')[1];
@@ -21,7 +26,6 @@ const getSettings = async (req, res) => {
         }
     }
 
-    // 🌟 IF LOGGED IN: Get THEIR specific school settings
     if (user && user.role !== 'superAdmin') {
         const targetSchoolId = user.role === 'director' ? user._id : user.schoolId;
         let settings = await SchoolSettings.findOne({ schoolId: targetSchoolId });
@@ -32,19 +36,14 @@ const getSettings = async (req, res) => {
         return res.json(settings);
     } 
     
-    // 🌟 IF GUEST (Login Screen) OR SUPER ADMIN: Get the Master SaaS Settings
     let saasSettings = await SaaSSettings.findOne({});
-    
     if (!saasSettings) {
         return res.json({
-            schoolName: "Tensai School ERP",
-            primaryColor: "#2563eb",
-            logo: null,
+            schoolName: "Tensai School ERP", primaryColor: "#2563eb", logo: null,
             baridiMob: { ccp: "", rip: "", apiKey: "" }
         });
     }
 
-    // Return the SaaS mapping for the login screen
     return res.json({
         schoolName: saasSettings.platformName || "Tensai School ERP",
         primaryColor: saasSettings.platformColor || "#2563eb",
@@ -53,16 +52,12 @@ const getSettings = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Get Settings Error:", error);
     res.status(500).json({ message: 'Server Error' });
   }
 };
 
-// @desc    Update Settings
-// @route   PUT /api/settings
+// 🌟 UPGRADED: Update Settings (Handles FormData & Files)
 const updateSettings = async (req, res) => {
-  const { schoolName, logo, primaryColor, baridiMob } = req.body;
-
   try {
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
     let settings = await SchoolSettings.findOne({ schoolId });
@@ -71,14 +66,35 @@ const updateSettings = async (req, res) => {
         settings = new SchoolSettings({ schoolId });
     }
 
-    if (schoolName !== undefined) settings.schoolName = schoolName;
-    if (logo !== undefined) settings.logo = logo;
-    if (primaryColor !== undefined) settings.primaryColor = primaryColor;
+    // 1. Save Text Fields
+    const textFields = [
+        'schoolName', 'primaryColor', 'supportEmail', 
+        'registerCommerceNumber', 'nifNumber', 'nisNumber', 'articleNumber'
+    ];
     
-    // Force Mongoose to save nested object updates!
-    if (baridiMob !== undefined) {
-        settings.baridiMob = baridiMob;
-        settings.markModified('baridiMob'); 
+    textFields.forEach(field => {
+        if (req.body[field] !== undefined) settings[field] = req.body[field];
+    });
+
+    // 2. Parse BaridiMob safely from FormData JSON string
+    if (req.body.baridiMob) {
+        try {
+            settings.baridiMob = typeof req.body.baridiMob === 'string' ? JSON.parse(req.body.baridiMob) : req.body.baridiMob;
+            settings.markModified('baridiMob');
+        } catch(e) {}
+    }
+
+    // 3. Save Uploaded Files perfectly
+    if (req.files) {
+        if (req.files.logo && req.files.logo[0]) {
+            settings.logo = extractUploadPath(req.files.logo[0].path);
+        }
+        if (req.files.electronicStamp && req.files.electronicStamp[0]) {
+            settings.electronicStamp = extractUploadPath(req.files.electronicStamp[0].path);
+        }
+        if (req.files.electronicSignature && req.files.electronicSignature[0]) {
+            settings.electronicSignature = extractUploadPath(req.files.electronicSignature[0].path);
+        }
     }
 
     const updatedSettings = await settings.save();
@@ -87,11 +103,10 @@ const updateSettings = async (req, res) => {
         await User.findByIdAndUpdate(req.user._id, {
             schoolName: updatedSettings.schoolName,
             schoolColor: updatedSettings.primaryColor
-            // Intentionally not saving massive base64 logo string to User table to prevent crashes
         });
     }
 
-    await createLog(schoolId, req.user.name, 'Director', 'Update Settings', 'Updated School Branding');
+    await createLog(schoolId, req.user.name, 'Director', 'Update Settings', 'Updated School Branding & Documents');
     res.json(updatedSettings);
 
   } catch (error) {
@@ -100,7 +115,6 @@ const updateSettings = async (req, res) => {
   }
 };
 
-// @route   PUT /api/settings/contracts
 const updateStaffContracts = async (req, res) => {
     try {
         const { contracts } = req.body; 
@@ -122,7 +136,6 @@ const updateStaffContracts = async (req, res) => {
         await createLog(schoolId, req.user.name, 'Director', 'Update Contracts', 'Updated Staff Base Salaries and Rates');
         res.json({ message: "Contracts updated successfully" });
     } catch (error) {
-        console.error(error);
         res.status(500).json({ message: 'Server Error' });
     }
 };
