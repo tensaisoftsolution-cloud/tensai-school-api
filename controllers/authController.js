@@ -283,19 +283,48 @@ const sendBroadcast = async (req, res) => {
   } catch (error) { res.status(500).json({ message: "Failed to send broadcast" }); }
 };
 
+// 🌟 UPGRADED: Smart Suspension (Excludes Teachers, Students, and Parents)
 const toggleUserStatus = async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: "User not found" });
 
+    // 1. Toggle the Director's status
     if (user.isActive === undefined) user.isActive = true;
     user.isActive = !user.isActive;
     user.subscription = { ...user.subscription, status: user.isActive ? "Active" : "Suspended" };
     await user.save();
 
-    await Log.create({ action: user.isActive ? "Activated School" : "Suspended School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Updated status for: ${user.email}` });
+    // 2. 🌟 SMART CASCADE: Only affect administrative staff!
+    // We strictly EXCLUDE 'teacher', 'student', and 'parent' so they keep working for your Ads journey!
+    const staffRolesToTarget = [
+      'co_director', 'secretary', 'accountant', 
+      'stock_manager', 'security', 'worker', 
+      'driver', 'guard', 'librarian'
+    ];
+
+    await User.updateMany(
+      { 
+        schoolId: user._id, 
+        role: { $in: staffRolesToTarget } 
+      },
+      { 
+        $set: { isActive: user.isActive } 
+      }
+    );
+
+    await Log.create({ 
+        action: user.isActive ? "Activated School" : "Suspended School", 
+        actorName: req.user ? req.user.name : "Super Admin", 
+        actorRole: "superAdmin", 
+        schoolId: user._id, 
+        details: `Updated status for: ${user.email} and administrative staff. (Teachers/Students/Parents untouched)` 
+    });
+
     res.json({ message: "Status updated", isActive: user.isActive });
-  } catch (error) { res.status(500).json({ message: "Server Error" }); }
+  } catch (error) { 
+    res.status(500).json({ message: "Server Error" }); 
+  }
 };
 
 const getLogs = async (req, res) => {
