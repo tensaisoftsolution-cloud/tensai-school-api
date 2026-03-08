@@ -57,7 +57,7 @@ const login = async (req, res) => {
    res.json({
       _id: user._id, name: user.name, nameAr: user.nameAr, email: user.email, 
       role: user.role, photo: user.photo, permissions: user.permissions, 
-      schoolLogo: user.schoolLogo, // 🌟 Ensure director gets logo on login
+      schoolLogo: user.schoolLogo, // 🌟 GUARANTEED: The director gets their logo!
       token: generateToken(user._id, rememberMe), studentClass: user.studentClass,
       academicLevel: user.academicLevel, teachingClasses: user.teachingClasses, 
       teachingPhases: user.teachingPhases, gameStats: user.gameStats || {} 
@@ -67,7 +67,6 @@ const login = async (req, res) => {
 
 const register = async (req, res) => {
   try {
-    // 🌟 FIX: Added schoolWilaya to extraction
     const { name, email, password, schoolName, schoolAddress, schoolWilaya, schoolPhone, subscriptionPlanId } = req.body;
     const userExists = await User.findOne({ email });
     if (userExists) return res.status(400).json({ message: "User already exists" });
@@ -92,7 +91,7 @@ const register = async (req, res) => {
         }
     }
 
-    // 🌟 FIX: Using your exact path replacement method!
+    // 🌟 PERFECTED LOGO CATCHER (Thanks to the Route fix!)
     let schoolLogoPath = "";
     if (req.file) {
         schoolLogoPath = req.file.path.replace(/\\/g, '/');
@@ -179,7 +178,7 @@ const register = async (req, res) => {
                   const saasLogoPath = saas.platformLogo ? path.join(__dirname, '../', saas.platformLogo) : null;
                   const localSchoolLogo = schoolLogoPath ? path.join(__dirname, '../', schoolLogoPath) : null;
 
-                  // 💧 1. WATERMARK - MOVED DOWN TO Y=380 SO IT ISN'T ERASED BY TABLE
+                  // 💧 1. WATERMARK - Y=380 (Avoids table collision)
                   if (saasLogoPath && fs.existsSync(saasLogoPath)) {
                       doc.save();
                       doc.opacity(0.12);
@@ -200,7 +199,7 @@ const register = async (req, res) => {
                      .text(`NIS: ${saas.nisNumber || '-'}`, 50, doc.y + 2)
                      .text(`Art: ${saas.articleNumber || '-'}`, 50, doc.y + 2);
 
-                  // 🏫 3. HEADER RIGHT: CLIENT INFO
+                  // 🏫 3. HEADER RIGHT: CLIENT INFO + NOW WITH LOGO
                   let rightY = 50;
                   if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
                       safeDrawImage(localSchoolLogo, 445, rightY, { width: 100, height: 45, align: 'right' });
