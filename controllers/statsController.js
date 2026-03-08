@@ -5,14 +5,16 @@ exports.getDashboardStats = async (req, res) => {
   try {
     // 1. Calculate Counts
     const totalSchools = await User.countDocuments({ role: "director" });
-    const totalAdmins = await User.countDocuments({ role: "admin" });
+    
+    // 🌟 FIXED: Look for 'superAdmin' to get the actual System Admins count!
+    const totalAdmins = await User.countDocuments({ role: { $in: ["admin", "superAdmin"] } });
+    
     const totalUsers = await User.countDocuments();
     
     // 2. Calculate Revenue (Assuming 20,000 DA per School Subscription)
-    // You can change this formula if you have a specific 'Subscription' model later
     const estimatedRevenue = totalSchools * 20000; 
 
-    // 3. 🌟 Fetch Recent Schools (The "Real List" you wanted)
+    // 3. Fetch Recent Schools 
     const recentSchools = await User.find({ role: "director" })
       .select("name schoolName email phone status createdAt") // Get only needed fields
       .sort({ createdAt: -1 }) // Newest first
@@ -32,7 +34,7 @@ exports.getDashboardStats = async (req, res) => {
   }
 };
 
-// 👇 SECRETARY STATS (Kept the same, it works well)
+// 👇 SECRETARY STATS
 exports.getSecretaryStats = async (req, res) => {
   try {
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
