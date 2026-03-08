@@ -57,7 +57,7 @@ const login = async (req, res) => {
    res.json({
       _id: user._id, name: user.name, nameAr: user.nameAr, email: user.email, 
       role: user.role, photo: user.photo, permissions: user.permissions, 
-      schoolLogo: user.schoolLogo, // 🌟 GUARANTEED: The director gets their logo!
+      schoolLogo: user.schoolLogo, 
       token: generateToken(user._id, rememberMe), studentClass: user.studentClass,
       academicLevel: user.academicLevel, teachingClasses: user.teachingClasses, 
       teachingPhases: user.teachingPhases, gameStats: user.gameStats || {} 
@@ -91,7 +91,6 @@ const register = async (req, res) => {
         }
     }
 
-    // 🌟 PERFECTED LOGO CATCHER
     let schoolLogoPath = "";
     if (req.file) {
         schoolLogoPath = req.file.path.replace(/\\/g, '/');
@@ -166,9 +165,6 @@ const register = async (req, res) => {
                       });
                   });
 
-                  // =========================================================
-                  // 📄 THE PERFECTED ENTERPRISE PDF LAYOUT
-                  // =========================================================
                   const safeDrawImage = (imgPath, x, y, options) => {
                       if (imgPath && fs.existsSync(imgPath)) {
                           try { doc.image(imgPath, x, y, options); } catch(e){}
@@ -178,7 +174,6 @@ const register = async (req, res) => {
                   const saasLogoPath = saas.platformLogo ? path.join(__dirname, '../', saas.platformLogo) : null;
                   const localSchoolLogo = schoolLogoPath ? path.join(__dirname, '../', schoolLogoPath) : null;
 
-                  // 💧 1. WATERMARK - Y=380 (Avoids table collision)
                   if (saasLogoPath && fs.existsSync(saasLogoPath)) {
                       doc.save();
                       doc.opacity(0.12);
@@ -186,7 +181,6 @@ const register = async (req, res) => {
                       doc.restore();
                   }
 
-                  // 🏢 2. HEADER LEFT: SAAS INFO
                   let leftY = 50;
                   if (saasLogoPath && fs.existsSync(saasLogoPath)) {
                       safeDrawImage(saasLogoPath, 50, leftY, { height: 45 });
@@ -199,10 +193,8 @@ const register = async (req, res) => {
                      .text(`NIS: ${saas.nisNumber || '-'}`, 50, doc.y + 2)
                      .text(`Art: ${saas.articleNumber || '-'}`, 50, doc.y + 2);
 
-                  // 🏫 3. HEADER RIGHT: CLIENT INFO (WITH PROPORTIONAL LOGO SIZE)
                   let rightY = 50;
                   if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
-                      // 🌟 FIX 1: 'fit' maintains actual scale, no more stretching!
                       safeDrawImage(localSchoolLogo, 445, rightY, { fit: [100, 45], align: 'right' });
                       rightY += 55;
                   }
@@ -213,19 +205,16 @@ const register = async (req, res) => {
                      .text(`Email: ${email}`, 250, doc.y + 2, { align: 'right', width: 295 })
                      .text(`Wilaya: ${schoolWilaya || '-'}`, 250, doc.y + 2, { align: 'right', width: 295 });
 
-                  // ➖ 4. BEAUTIFUL SEPARATOR LINE
                   doc.moveDown(2);
                   let lineY = Math.max(doc.y, 175); 
                   doc.moveTo(50, lineY).lineTo(545, lineY).lineWidth(2).strokeColor('#3b82f6').stroke();
                   doc.moveTo(50, lineY + 3).lineTo(545, lineY + 3).lineWidth(0.5).strokeColor('#e2e8f0').stroke();
 
-                  // 🧾 5. INVOICE TITLE
                   doc.font('Helvetica-Bold').fontSize(22).fillColor('#0f172a').text('FACTURE D\'ABONNEMENT', 50, lineY + 25, { align: 'center', letterSpacing: 2 });
                   doc.font('Helvetica').fontSize(10).fillColor('#64748b')
                      .text(`Date: ${new Date().toLocaleDateString('fr-FR')}`, 50, doc.y + 8, { align: 'center' })
                      .text(`N°: INV-${Math.floor(100000 + Math.random() * 900000)}`, 50, doc.y + 3, { align: 'center' });
 
-                  // 📊 6. TABLE
                   doc.moveDown(3);
                   const tableTop = doc.y;
                   doc.rect(50, tableTop, 495, 35).fillAndStroke('#0f172a', '#0f172a');
@@ -241,29 +230,23 @@ const register = async (req, res) => {
                   doc.font('Helvetica').text(`${planDurationForEmail || 12} Mois`, 300, rowTop + 16, { width: 100, align: 'center' });
                   doc.font('Helvetica-Bold').fillColor('#0f172a').fontSize(13).text(`${Number(planPriceForEmail || 0).toLocaleString()} DA`, 400, rowTop + 15, { width: 130, align: 'right' });
 
-                  // ✍️ 7. STAMP & SIGNATURE (OVERLAPPING FIX)
                   doc.moveDown(4);
                   const signY = doc.y;
                   doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, signY, { width: 195, align: 'center' });
                   const stampPath = saas.electronicStamp ? path.join(__dirname, '../', saas.electronicStamp) : null;
                   const sigPath = saas.electronicSignature ? path.join(__dirname, '../', saas.electronicSignature) : null;
-                  
-                  // 🌟 FIX 2: Draw stamp FIRST, then overlap the signature ON TOP of it perfectly
                   if (stampPath) safeDrawImage(stampPath, 400, signY + 15, { width: 80 });
                   if (sigPath) safeDrawImage(sigPath, 415, signY + 25, { width: 110 });
 
-                  // 📞 8. BOTTOM FOOTER SPLIT
                   const footerY = 730; 
                   doc.moveTo(50, footerY - 15).lineTo(545, footerY - 15).lineWidth(1).strokeColor('#e2e8f0').stroke();
                   
-                  // Left (Contacts)
                   doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Contact & Support', 50, footerY);
                   doc.font('Helvetica').fillColor('#475569')
                      .text(`${mainOffice.address || 'Siège Social'} - ${mainOffice.wilaya || 'Algérie'}`, 50, footerY + 15)
                      .text(`Tel: ${mainOffice.mobile || mainOffice.whatsapp || '-'}`, 50, footerY + 28)
                      .text(`Email: ${supportEmail}`, 50, footerY + 41);
 
-                  // Right (Bank Info)
                   doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Coordonnées Bancaires', 250, footerY, { width: 295, align: 'right' });
                   doc.font('Helvetica').fillColor('#475569')
                      .text(`Banque (RIB): ${saas.bankAccount || '-'}`, 250, footerY + 15, { width: 295, align: 'right' })
@@ -343,15 +326,58 @@ const updateSaaSSettings = async (req, res) => {
     } catch (error) { res.status(500).json({ message: "Error updating settings" }); }
 };
 
+// 🌟 THE "NUCLEAR" DELETE FUNCTION
 const deleteSchool = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id);
+    const schoolId = req.params.id;
+    const user = await User.findById(schoolId);
+    
     if (!user) return res.status(404).json({ message: "School not found" });
     if (user.role === 'superAdmin') return res.status(400).json({ message: "Cannot delete Super Admin" });
+
+    // 1. OBLITERATE ALL SUB-ACCOUNTS (Staff, Students, Parents, Secretaries)
+    await User.deleteMany({ schoolId: schoolId });
+
+    // 2. OBLITERATE THE SCHOOL'S UPLOAD DIRECTORY
+    const schoolFolder = path.join(__dirname, '../uploads', String(schoolId));
+    if (fs.existsSync(schoolFolder)) {
+        try {
+            if (fs.rmSync) {
+                fs.rmSync(schoolFolder, { recursive: true, force: true });
+            } else {
+                fs.rmdirSync(schoolFolder, { recursive: true });
+            }
+        } catch (e) {
+            console.error("Could not delete school folder:", e);
+        }
+    }
+
+    // 3. OBLITERATE THE SCHOOL LOGO 
+    if (user.schoolLogo && typeof user.schoolLogo === 'string') {
+        const logoPath = path.join(__dirname, '../', user.schoolLogo);
+        if (fs.existsSync(logoPath)) {
+            try {
+                fs.unlinkSync(logoPath);
+            } catch (e) {
+                console.error("Could not delete school logo:", e);
+            }
+        }
+    }
+
+    // 4. DELETE THE DIRECTOR ACCOUNT
     await user.deleteOne(); 
-    await Log.create({ action: "Deleted School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", details: `Permanently deleted school: ${user.schoolName} (${user.email})` });
-    res.json({ message: "School deleted successfully" });
-  } catch (error) { res.status(500).json({ message: "Server Error" }); }
+
+    await Log.create({ 
+        action: "Deleted School", 
+        actorName: req.user ? req.user.name : "Super Admin", 
+        actorRole: "superAdmin", 
+        details: `Permanently deleted school: ${user.schoolName} (${user.email}). All associated accounts and files were destroyed.` 
+    });
+
+    res.json({ message: "School, associated accounts, and files deleted successfully" });
+  } catch (error) { 
+      res.status(500).json({ message: "Server Error" }); 
+  }
 };
 
 const requestPasswordReset = async (req, res) => {
