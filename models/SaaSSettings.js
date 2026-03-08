@@ -13,6 +13,7 @@ const saasSettingsSchema = mongoose.Schema({
     platformName: { type: String, default: "Tensai School ERP" },
     platformColor: { type: String, default: "#2563eb" },
     platformLogo: { type: String },
+    supportEmail: { type: String, default: "support@tensai-erp.com" },
 
     // 🌟 COMPANY LEGAL INFO
     registerCommerceNumber: { type: String, default: "" },

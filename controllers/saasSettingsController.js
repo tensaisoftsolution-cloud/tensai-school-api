@@ -37,7 +37,7 @@ const updateSaaSBranding = async (req, res) => {
 
         // 🌟 1. Save Text Fields
         const textFields = [
-            'platformName', 'platformColor', 'registerCommerceNumber', 
+            'platformName', 'platformColor', 'supportEmail', 'registerCommerceNumber', 
             'nifNumber', 'nisNumber', 'articleNumber', 
             'ccpAccount', 'bankAccount', 'baridiNumber'
         ];
