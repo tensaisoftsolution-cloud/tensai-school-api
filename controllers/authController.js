@@ -143,6 +143,11 @@ const register = async (req, res) => {
                                   <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 15px;">Accéder à la Plateforme</a>
                               </div>
                           </div>
+                          <div style="text-align: center; padding: 20px; color: #94a3b8; font-size: 12px;">
+                              <p style="margin: 5px 0;">📍 ${mainOffice.address || '-'} - ${mainOffice.wilaya || '-'}</p>
+                              <p style="margin: 5px 0;">📞 ${mainOffice.mobile || mainOffice.whatsapp || '-'} &nbsp;|&nbsp; ✉️ ${saas.supportEmail || mainOffice.email || '-'}</p>
+                              <p style="margin: 15px 0 0 0;">&copy; ${new Date().getFullYear()} ${saas.platformName || 'Tensai ERP'}. Tous droits réservés.</p>
+                          </div>
                       </div>
                       `;
 
@@ -171,10 +176,10 @@ const register = async (req, res) => {
                   const saasLogoPath = saas.platformLogo ? path.join(__dirname, '../', saas.platformLogo) : null;
                   const localSchoolLogo = schoolLogoPath ? path.join(__dirname, '../', schoolLogoPath) : null;
 
-                  // 💧 1. WATERMARK (Centered behind text)
+                  // 💧 1. WATERMARK (Centered behind text, opacity increased for visibility)
                   if (saasLogoPath && fs.existsSync(saasLogoPath)) {
                       doc.save();
-                      doc.opacity(0.06);
+                      doc.opacity(0.15); // 🌟 INCREASED FROM 0.06 TO 0.15
                       // Center of A4 (595x842). Image width 300px.
                       doc.image(saasLogoPath, 147, 270, { width: 300 });
                       doc.restore();
@@ -262,7 +267,8 @@ const register = async (req, res) => {
                   doc.font('Helvetica').fillColor('#475569')
                      .text(`${mainOffice.address || 'Adresse Non Définie'} - ${mainOffice.wilaya || 'Wilaya'}`, 50, footerY + 15)
                      .text(`Tel: ${mainOffice.mobile || mainOffice.whatsapp || '-'}`, 50, footerY + 28)
-                     .text(`Email: support@tensai-erp.com`, 50, footerY + 41);
+                     // 🌟 DYNAMIC EMAIL
+                     .text(`Email: ${saas.supportEmail || mainOffice.email || '-'}`, 50, footerY + 41);
 
                   // Footer Right: Bank Information
                   doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Coordonnées Bancaires', 250, footerY, { width: 295, align: 'right' });
