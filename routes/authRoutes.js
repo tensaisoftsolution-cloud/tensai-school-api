@@ -35,7 +35,7 @@ router.get("/public-saas-settings", getPublicSaaSSettings);
 router.post("/forgot-password", requestPasswordReset);
 router.post("/verify-reset-otp", verifyResetOtp);
 router.post("/reset-password", resetPassword);
-
+router.post('/register', upload.single('schoolLogo'), register);
 // PROTECTED ROUTES
 router.delete("/:id", protect, authorize('superAdmin'), deleteSchool);
 router.get("/schools", getSchools);
