@@ -18,6 +18,7 @@ const sendEmail = async (options) => {
     subject: options.subject,
     text: options.message,
     html: options.html, // Supports beautiful HTML styling
+    attachments: options.attachments
   };
 
   // 3. Send the email

@@ -4,23 +4,16 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const Notification = require("../models/Notification"); 
 const Log = require("../models/Log");
-const nodemailer = require('nodemailer');
-const sendEmail = require('../utils/sendEmail'); // 🌟 IMPORTED OUR BULLETPROOF SENDER
-
-const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: process.env.EMAIL_USER ,
-        pass: process.env.EMAIL_PASS 
-    }
-});
+const sendEmail = require('../utils/sendEmail'); 
+const PDFDocument = require('pdfkit'); // 🌟 NEW: The PDF Engine
+const fs = require('fs');
+const path = require('path');
 
 const generateToken = (id, rememberMe = false) => {
   const expiresIn = rememberMe ? "30d" : "1d";
   return jwt.sign({ id }, process.env.JWT_SECRET || "thiqa_fallback_secret", { expiresIn });
 };
 
-// 🌟 PATH EXTRACTOR: Keeps logo links perfectly formatted
 const extractUploadPath = (absolutePath) => {
     if (!absolutePath) return "";
     const normalized = absolutePath.replace(/\\/g, '/');
@@ -28,7 +21,6 @@ const extractUploadPath = (absolutePath) => {
     return uploadIndex !== -1 ? normalized.substring(uploadIndex) : normalized;
 };
 
-// 🌟 PUBLIC SAAS FETCHER FOR LOGIN/GUEST PAGES
 const getPublicSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
@@ -63,19 +55,11 @@ const login = async (req, res) => {
     if (!isMatch) return res.status(400).json({ message: "Invalid email or password" });
 
    res.json({
-      _id: user._id, 
-      name: user.name, 
-	  nameAr: user.nameAr,
-      email: user.email, 
-      role: user.role,
-	  photo: user.photo,
-      permissions: user.permissions, 
-      token: generateToken(user._id, rememberMe),
-      studentClass: user.studentClass,
-      academicLevel: user.academicLevel,
-      teachingClasses: user.teachingClasses, 
-      teachingPhases: user.teachingPhases, 
-      gameStats: user.gameStats || {} 
+      _id: user._id, name: user.name, nameAr: user.nameAr, email: user.email, 
+      role: user.role, photo: user.photo, permissions: user.permissions, 
+      token: generateToken(user._id, rememberMe), studentClass: user.studentClass,
+      academicLevel: user.academicLevel, teachingClasses: user.teachingClasses, 
+      teachingPhases: user.teachingPhases, gameStats: user.gameStats || {} 
     });
   } catch (error) { res.status(500).json({ message: "Server Error" }); }
 };
@@ -106,13 +90,9 @@ const register = async (req, res) => {
         }
     }
 
-    // 🌟 Ensure the School Logo is captured during Auth Registration!
     let schoolLogoPath = "";
-    if (req.file) {
-      schoolLogoPath = extractUploadPath(req.file.path);
-    } else if (req.body.schoolLogo) {
-      schoolLogoPath = extractUploadPath(req.body.schoolLogo);
-    }
+    if (req.file) schoolLogoPath = extractUploadPath(req.file.path);
+    else if (req.body.schoolLogo) schoolLogoPath = extractUploadPath(req.body.schoolLogo);
 
     const user = await User.create({
       name, email, password, role: "director", schoolName, schoolAddress, schoolPhone, subscription: subData, isActive: true,
@@ -122,86 +102,147 @@ const register = async (req, res) => {
     if (user) {
       await Log.create({ action: "Registered New School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Created school: ${schoolName} (${email})` });
       
-      // 🌟 AUTOMATED FRENCH INVOICE EMAIL ENGINE (Timeout method perfectly copied from staffController)
+      // 🌟 THE ENTERPRISE PDF GENERATOR & SENDER
       if (email && email.includes('@')) {
           setTimeout(async () => {
               try {
                   const saas = await SaaSSettings.findOne({}) || {};
                   const mainOffice = saas.offices && saas.offices.length > 0 ? saas.offices[0] : {};
-                  const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
                   
-                  const logoUrl = getFullUrl(saas.platformLogo);
-                  const stampUrl = getFullUrl(saas.electronicStamp);
-                  const sigUrl = getFullUrl(saas.electronicSignature);
-                  
-                  const emailHtml = `
-                  <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 750px; margin: auto; background-color: #f8fafc; padding: 20px; color: #334155;">
-                      <div style="text-align: center; padding: 30px; background-color: #ffffff; border-radius: 12px 12px 0 0; border-bottom: 4px solid ${saas.platformColor || '#2563eb'};">
-                          ${logoUrl ? `<img src="${logoUrl}" style="max-height: 70px;" alt="Logo" />` : `<h1 style="color: ${saas.platformColor || '#2563eb'}; margin: 0;">${saas.platformName || 'Tensai ERP'}</h1>`}
-                      </div>
-                      <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 12px 12px; margin-bottom: 20px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
-                          <h2 style="color: #0f172a; margin-top: 0;">Bienvenue sur ${saas.platformName || 'Tensai ERP'}</h2>
-                          <p style="font-size: 16px;">Cher(e) Directeur/Directrice <strong>${name}</strong>,</p>
-                          <p style="font-size: 16px;">Votre établissement <strong>${schoolName}</strong> a été enregistré avec succès. Voici vos identifiants de connexion exclusifs :</p>
-                          <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; text-align: center; border: 1px solid #e2e8f0;">
-                              <p style="margin: 0 0 10px 0; font-size: 16px;"><strong>Email de connexion :</strong> <span style="color: #2563eb;">${email}</span></p>
-                              <p style="margin: 0; font-size: 16px;"><strong>Mot de passe :</strong> <span style="font-family: monospace; background-color: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 2px;">${password}</span></p>
-                          </div>
-                      </div>
-                      <div style="background-color: #ffffff; padding: 40px; border-radius: 12px; position: relative; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); border: 1px solid #cbd5e1;">
-                          ${logoUrl ? `<img src="${logoUrl}" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); opacity: 0.04; width: 80%; max-width: 400px; pointer-events: none;" alt="" />` : ''}
-                          <div style="position: relative; z-index: 10;">
-                              <div style="text-align: center; border-bottom: 2px dashed #e2e8f0; padding-bottom: 20px; margin-bottom: 30px;">
-                                  <h1 style="margin: 0; color: #0f172a; font-size: 24px; text-transform: uppercase; letter-spacing: 1px;">Facture d'Abonnement</h1>
-                                  <p style="margin: 10px 0 0 0; color: #475569; font-size: 11px; line-height: 1.6;">
-                                      <strong>RC:</strong> ${saas.registerCommerceNumber || '-'} &nbsp;|&nbsp; <strong>NIF:</strong> ${saas.nifNumber || '-'} &nbsp;|&nbsp; <strong>NIS:</strong> ${saas.nisNumber || '-'} &nbsp;|&nbsp; <strong>Art:</strong> ${saas.articleNumber || '-'}<br/>
-                                      <strong>Compte Bancaire:</strong> ${saas.bankAccount || '-'} &nbsp;|&nbsp; <strong>CCP:</strong> ${saas.ccpAccount || '-'} &nbsp;|&nbsp; <strong>BaridiMob:</strong> ${saas.baridiNumber || '-'}
-                                  </p>
-                              </div>
-                              <table style="width: 100%; border-collapse: collapse; margin-bottom: 40px; font-size: 15px;">
-                                  <thead>
-                                      <tr style="background-color: #f8fafc; border-bottom: 2px solid #cbd5e1;">
-                                          <th style="padding: 15px; text-align: left; color: #475569;">Description du Forfait</th>
-                                          <th style="padding: 15px; text-align: center; color: #475569;">Durée</th>
-                                          <th style="padding: 15px; text-align: right; color: #475569;">Montant (DA)</th>
-                                      </tr>
-                                  </thead>
-                                  <tbody>
-                                      <tr>
-                                          <td style="padding: 15px; border-bottom: 1px solid #e2e8f0; font-weight: bold; color: #0f172a;">${planNameForEmail}</td>
-                                          <td style="padding: 15px; border-bottom: 1px solid #e2e8f0; text-align: center;">${planDurationForEmail} Mois</td>
-                                          <td style="padding: 15px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: bold; color: #0f172a; font-size: 18px;">${planPriceForEmail ? Number(planPriceForEmail).toLocaleString() : 0}</td>
-                                      </tr>
-                                  </tbody>
-                              </table>
-                              <div style="display: flex; justify-content: flex-end;">
-                                  <div style="text-align: center; width: 280px;">
-                                      <p style="margin: 0 0 15px 0; font-weight: bold; color: #475569; font-size: 13px; text-transform: uppercase;">Cachet et Signature</p>
-                                      <div style="display: flex; justify-content: center; align-items: center; gap: 15px;">
-                                          ${stampUrl ? `<img src="${stampUrl}" style="max-width: 100px; max-height: 100px; object-fit: contain;" alt="Stamp" />` : ''}
-                                          ${sigUrl ? `<img src="${sigUrl}" style="max-width: 140px; max-height: 80px; object-fit: contain;" alt="Signature" />` : ''}
-                                      </div>
-                                  </div>
-                              </div>
-                          </div>
-                      </div>
-                      <div style="text-align: center; padding: 30px 20px; color: #64748b; font-size: 13px;">
-                          <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-bottom: 25px;">Accéder à la plateforme</a>
-                          <p style="margin: 5px 0;"><strong>${saas.platformName || 'Tensai ERP'}</strong></p>
-                          <p style="margin: 5px 0;">📍 ${mainOffice.address || '-'} - ${mainOffice.wilaya || '-'}</p>
-                          <p style="margin: 5px 0;">📞 ${mainOffice.mobile || mainOffice.whatsapp || '-'} &nbsp;|&nbsp; ✉️ support@tensai-erp.com</p>
-                      </div>
-                  </div>
-                  `;
+                  // Initialize PDF
+                  const doc = new PDFDocument({ size: 'A4', margin: 50 });
+                  const buffers = [];
+                  doc.on('data', buffers.push.bind(buffers));
+                  doc.on('end', async () => {
+                      const pdfData = Buffer.concat(buffers);
+                      
+                      const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
+                      const logoUrl = getFullUrl(saas.platformLogo);
 
-                  await sendEmail({
-                      email: email.trim(),
-                      subject: `Bienvenue sur ${saas.platformName || 'Tensai ERP'} - Facture d'Abonnement`,
-                      html: emailHtml
+                      // 🌟 CLEAN, PROFESSIONAL EMAIL BODY (No inline bill)
+                      const emailHtml = `
+                      <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 600px; margin: auto; background-color: #f8fafc; padding: 20px; color: #334155;">
+                          <div style="text-align: center; padding: 30px; background-color: #ffffff; border-radius: 12px 12px 0 0; border-bottom: 4px solid ${saas.platformColor || '#2563eb'};">
+                              ${logoUrl ? `<img src="${logoUrl}" style="max-height: 60px;" alt="Logo" />` : `<h1 style="color: ${saas.platformColor || '#2563eb'}; margin: 0;">${saas.platformName || 'Tensai ERP'}</h1>`}
+                          </div>
+                          <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 12px 12px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+                              <h2 style="color: #0f172a; margin-top: 0; font-size: 22px;">Bienvenue sur ${saas.platformName || 'Tensai ERP'}</h2>
+                              <p style="font-size: 15px; line-height: 1.6;">Cher(e) Directeur/Directrice <strong>${name}</strong>,</p>
+                              <p style="font-size: 15px; line-height: 1.6;">Votre établissement <strong>${schoolName}</strong> a été activé avec succès sur notre plateforme.</p>
+                              
+                              <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; text-align: center; border: 1px solid #e2e8f0;">
+                                  <p style="margin: 0 0 8px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #64748b;">Vos Identifiants d'Accès</p>
+                                  <p style="margin: 0 0 10px 0; font-size: 16px;"><strong>Email :</strong> <span style="color: #2563eb;">${email}</span></p>
+                                  <p style="margin: 0; font-size: 16px;"><strong>Mot de passe :</strong> <span style="font-family: monospace; background-color: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 2px;">${password}</span></p>
+                              </div>
+
+                              <div style="background-color: #eff6ff; padding: 15px; border-radius: 8px; border-left: 4px solid #3b82f6; margin-bottom: 25px;">
+                                  <p style="margin: 0; color: #1e3a8a; font-size: 14px;">📄 <strong>Facture d'Abonnement :</strong> Veuillez trouver en pièce jointe la facture officielle de votre souscription au format PDF.</p>
+                              </div>
+                              
+                              <div style="text-align: center; margin-top: 30px;">
+                                  <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 15px;">Accéder à la Plateforme</a>
+                              </div>
+                          </div>
+                          <div style="text-align: center; padding: 20px; color: #94a3b8; font-size: 12px;">
+                              <p style="margin: 5px 0;">📍 ${mainOffice.address || '-'} - ${mainOffice.wilaya || '-'}</p>
+                              <p style="margin: 5px 0;">📞 ${mainOffice.mobile || mainOffice.whatsapp || '-'} &nbsp;|&nbsp; ✉️ support@tensai-erp.com</p>
+                              <p style="margin: 15px 0 0 0;">&copy; ${new Date().getFullYear()} ${saas.platformName || 'Tensai ERP'}. Tous droits réservés.</p>
+                          </div>
+                      </div>
+                      `;
+
+                      await sendEmail({
+                          email: email.trim(),
+                          subject: `Bienvenue sur ${saas.platformName || 'Tensai ERP'} - Facture et Identifiants`,
+                          html: emailHtml,
+                          attachments: [{
+                              filename: `Facture_${schoolName.replace(/\s+/g, '_')}.pdf`,
+                              content: pdfData,
+                              contentType: 'application/pdf'
+                          }]
+                      });
+                      console.log("✅ School Registration Email & PDF Sent!");
                   });
-                  console.log("✅ School Registration Email Sent!");
+
+                  // 🌟 DRAWING THE PROFESSIONAL PDF INVOICE
+                  const safeDrawImage = (imgPath, x, y, options) => {
+                      if (imgPath && fs.existsSync(imgPath)) {
+                          try { doc.image(imgPath, x, y, options); } catch(e){}
+                      }
+                  };
+
+                  const startY = 50;
+                  
+                  // Top Left: SaaS Info & Logo
+                  const logoPath = saas.platformLogo ? path.join(__dirname, '../', saas.platformLogo) : null;
+                  if (logoPath) safeDrawImage(logoPath, 50, startY, { height: 45 });
+                  
+                  doc.font('Helvetica-Bold').fontSize(16).fillColor('#0f172a').text(saas.platformName || 'Tensai ERP', 50, logoPath ? startY + 60 : startY);
+                  doc.font('Helvetica').fontSize(10).fillColor('#475569')
+                     .text(`${mainOffice.address || 'Siège Social'}`, 50, doc.y + 5)
+                     .text(`${mainOffice.wilaya || 'Algérie'}`, 50, doc.y + 2)
+                     .text(`Tel: ${mainOffice.mobile || mainOffice.whatsapp || '-'}`, 50, doc.y + 2)
+                     .text(`Email: support@tensai-erp.com`, 50, doc.y + 2);
+
+                  // Top Right: Invoice Title
+                  doc.font('Helvetica-Bold').fontSize(24).fillColor('#0f172a').text('FACTURE', 0, startY, { align: 'right' });
+                  doc.font('Helvetica').fontSize(10).fillColor('#64748b').text(`Date: ${new Date().toLocaleDateString('fr-FR')}`, 0, startY + 30, { align: 'right' });
+                  doc.text(`N°: INV-${Math.floor(100000 + Math.random() * 900000)}`, 0, startY + 45, { align: 'right' });
+
+                  doc.moveDown(4);
+
+                  // Billed To Section
+                  doc.rect(50, doc.y, 495, 80).fillAndStroke('#f8fafc', '#e2e8f0');
+                  doc.font('Helvetica-Bold').fontSize(12).fillColor('#0f172a').text('Facturé à:', 65, doc.y - 65);
+                  doc.font('Helvetica').fontSize(11).fillColor('#334155')
+                     .text(`Établissement: ${schoolName}`, 65, doc.y + 5)
+                     .text(`Directeur: ${name}`, 65, doc.y + 5)
+                     .text(`Email: ${email}`, 65, doc.y + 5);
+
+                  doc.moveDown(4);
+
+                  // Table Header
+                  const tableTop = doc.y;
+                  doc.rect(50, tableTop, 495, 30).fillAndStroke('#0f172a', '#0f172a');
+                  doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(11);
+                  doc.text('Description du Forfait', 60, tableTop + 9);
+                  doc.text('Durée', 300, tableTop + 9, { width: 100, align: 'center' });
+                  doc.text('Montant (DA)', 400, tableTop + 9, { width: 135, align: 'right' });
+
+                  // Table Row
+                  const rowTop = tableTop + 30;
+                  doc.rect(50, rowTop, 495, 40).stroke('#e2e8f0');
+                  doc.fillColor('#334155').font('Helvetica-Bold').fontSize(11);
+                  doc.text(planNameForEmail, 60, rowTop + 14);
+                  doc.font('Helvetica').text(`${planDurationForEmail} Mois`, 300, rowTop + 14, { width: 100, align: 'center' });
+                  doc.font('Helvetica-Bold').text(`${Number(planPriceForEmail).toLocaleString()} DA`, 400, rowTop + 14, { width: 135, align: 'right' });
+
+                  doc.moveDown(4);
+
+                  // Legal Footer & Bank Info
+                  const bottomSectionY = doc.y;
+                  doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Informations Légales & Bancaires:', 50, bottomSectionY);
+                  doc.font('Helvetica').fontSize(9).fillColor('#64748b')
+                     .text(`RC: ${saas.registerCommerceNumber || '-'}  |  NIF: ${saas.nifNumber || '-'}`, 50, bottomSectionY + 15)
+                     .text(`NIS: ${saas.nisNumber || '-'}  |  Art: ${saas.articleNumber || '-'}`, 50, bottomSectionY + 30)
+                     .text(`Compte Bancaire (RIB): ${saas.bankAccount || '-'}`, 50, bottomSectionY + 45)
+                     .text(`CCP: ${saas.ccpAccount || '-'}  |  BaridiMob: ${saas.baridiNumber || '-'}`, 50, bottomSectionY + 60);
+
+                  // Stamp & Signature Zone
+                  doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, bottomSectionY, { width: 195, align: 'center' });
+                  
+                  const stampPath = saas.electronicStamp ? path.join(__dirname, '../', saas.electronicStamp) : null;
+                  const sigPath = saas.electronicSignature ? path.join(__dirname, '../', saas.electronicSignature) : null;
+                  
+                  if (stampPath) safeDrawImage(stampPath, 370, bottomSectionY + 20, { width: 70 });
+                  if (sigPath) safeDrawImage(sigPath, 440, bottomSectionY + 30, { width: 100 });
+
+                  // End PDF (This triggers the doc.on('end') event to send the email)
+                  doc.end();
+
               } catch (e) {
-                  console.error("❌ School Email Failed:", e);
+                  console.error("❌ PDF Generation Failed:", e);
               }
           }, 1000);
       }
@@ -296,8 +337,8 @@ const requestPasswordReset = async (req, res) => {
         }, { strict: false });
 
         try {
-            await transporter.sendMail({
-                from: process.env.EMAIL_USER || 'ERP System', to: user.email,
+            await sendEmail({
+                email: user.email,
                 subject: "Password Reset Request",
                 html: `<h3>Reset Your Password</h3><p>Your 6-digit password reset code is: <b>${otp}</b></p><p>This code expires in 10 minutes.</p>`
             });
