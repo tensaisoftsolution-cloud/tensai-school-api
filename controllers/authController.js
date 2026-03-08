@@ -4,21 +4,23 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const Notification = require("../models/Notification"); 
 const Log = require("../models/Log");
+const nodemailer = require('nodemailer');
 const sendEmail = require('../utils/sendEmail'); 
 const PDFDocument = require('pdfkit'); 
 const fs = require('fs');
 const path = require('path');
 
+const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+        user: process.env.EMAIL_USER ,
+        pass: process.env.EMAIL_PASS 
+    }
+});
+
 const generateToken = (id, rememberMe = false) => {
   const expiresIn = rememberMe ? "30d" : "1d";
   return jwt.sign({ id }, process.env.JWT_SECRET || "thiqa_fallback_secret", { expiresIn });
-};
-
-const extractUploadPath = (absolutePath) => {
-    if (!absolutePath) return "";
-    const normalized = absolutePath.replace(/\\/g, '/');
-    const uploadIndex = normalized.indexOf('uploads/');
-    return uploadIndex !== -1 ? normalized.substring(uploadIndex) : normalized;
 };
 
 const getPublicSaaSSettings = async (req, res) => {
@@ -56,7 +58,9 @@ const login = async (req, res) => {
 
    res.json({
       _id: user._id, name: user.name, nameAr: user.nameAr, email: user.email, 
-      role: user.role, photo: user.photo, permissions: user.permissions, 
+      role: user.role, photo: user.photo, 
+      schoolLogo: user.schoolLogo, // 🌟 THE FIX: Now the Director gets their logo on login!
+      permissions: user.permissions, 
       token: generateToken(user._id, rememberMe), studentClass: user.studentClass,
       academicLevel: user.academicLevel, teachingClasses: user.teachingClasses, 
       teachingPhases: user.teachingPhases, gameStats: user.gameStats || {} 
@@ -66,7 +70,7 @@ const login = async (req, res) => {
 
 const register = async (req, res) => {
   try {
-    // 🌟 FIX 1: ADDED schoolWilaya SO IT ACTUALLY SAVES!
+    // 🌟 THE FIX: Added schoolWilaya to extraction
     const { name, email, password, schoolName, schoolAddress, schoolWilaya, schoolPhone, subscriptionPlanId } = req.body;
     const userExists = await User.findOne({ email });
     if (userExists) return res.status(400).json({ message: "User already exists" });
@@ -91,14 +95,12 @@ const register = async (req, res) => {
         }
     }
 
-    // 🌟 FIX 2: BULLETPROOF LOGO EXTRACTOR
+    // 🌟 THE FIX: Using your exact method from updateSchool to save the logo!
     let schoolLogoPath = "";
     if (req.file) {
-        schoolLogoPath = extractUploadPath(req.file.path);
-    } else if (req.files && req.files.schoolLogo && req.files.schoolLogo[0]) {
-        schoolLogoPath = extractUploadPath(req.files.schoolLogo[0].path);
+        schoolLogoPath = req.file.path.replace(/\\/g, '/');
     } else if (req.body.schoolLogo) {
-        schoolLogoPath = extractUploadPath(req.body.schoolLogo);
+        schoolLogoPath = req.body.schoolLogo;
     }
 
     const user = await User.create({
@@ -109,7 +111,6 @@ const register = async (req, res) => {
     if (user) {
       await Log.create({ action: "Registered New School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Created school: ${schoolName} (${email})` });
       
-      // 🌟 AUTOMATED EMAIL AND PDF ENGINE
       if (email && email.includes('@')) {
           setTimeout(async () => {
               try {
@@ -151,7 +152,6 @@ const register = async (req, res) => {
                           <div style="text-align: center; padding: 20px; color: #94a3b8; font-size: 12px;">
                               <p style="margin: 5px 0;">📍 ${mainOffice.address || '-'} - ${mainOffice.wilaya || '-'}</p>
                               <p style="margin: 5px 0;">📞 ${mainOffice.mobile || mainOffice.whatsapp || '-'} &nbsp;|&nbsp; ✉️ ${saas.supportEmail || mainOffice.email || 'support@tensai-erp.com'}</p>
-                              <p style="margin: 15px 0 0 0;">&copy; ${new Date().getFullYear()} ${saas.platformName || 'Tensai ERP'}. Tous droits réservés.</p>
                           </div>
                       </div>
                       `;
@@ -166,11 +166,10 @@ const register = async (req, res) => {
                               contentType: 'application/pdf'
                           }]
                       });
-                      console.log("✅ School Registration Email & PDF Sent!");
                   });
 
                   // =========================================================
-                  // 📄 100% PERFECTED PROFESSIONAL PDF INVOICE
+                  // 📄 THE ENTERPRISE PDF INVOICE (Properly Structured)
                   // =========================================================
                   const safeDrawImage = (imgPath, x, y, options) => {
                       if (imgPath && fs.existsSync(imgPath)) {
@@ -181,15 +180,15 @@ const register = async (req, res) => {
                   const saasLogoPath = saas.platformLogo ? path.join(__dirname, '../', saas.platformLogo) : null;
                   const localSchoolLogo = schoolLogoPath ? path.join(__dirname, '../', schoolLogoPath) : null;
 
-                  // 💧 WATERMARK
+                  // 💧 1. WATERMARK
                   if (saasLogoPath && fs.existsSync(saasLogoPath)) {
                       doc.save();
-                      doc.opacity(0.15); // Perfectly visible but not intrusive
+                      doc.opacity(0.15); // Perfectly visible!
                       doc.image(saasLogoPath, 147, 270, { width: 300 });
                       doc.restore();
                   }
 
-                  // 🏢 TOP LEFT: SAAS INFO
+                  // 🏢 2. HEADER LEFT (SaaS Info)
                   let leftY = 50;
                   if (saasLogoPath && fs.existsSync(saasLogoPath)) {
                       safeDrawImage(saasLogoPath, 50, leftY, { height: 40 });
@@ -202,7 +201,7 @@ const register = async (req, res) => {
                      .text(`NIS: ${saas.nisNumber || '-'}`, 50, doc.y + 2)
                      .text(`Art: ${saas.articleNumber || '-'}`, 50, doc.y + 2);
 
-                  // 🏫 TOP RIGHT: CLIENT INFO
+                  // 🏫 3. HEADER RIGHT (School Info)
                   let rightY = 50;
                   if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
                       safeDrawImage(localSchoolLogo, 445, rightY, { width: 100, height: 40, align: 'right' });
@@ -215,19 +214,19 @@ const register = async (req, res) => {
                      .text(`Email: ${email}`, 250, doc.y + 2, { align: 'right', width: 295 })
                      .text(`Wilaya: ${schoolWilaya || '-'}`, 250, doc.y + 2, { align: 'right', width: 295 });
 
-                  // ➖ BEAUTIFUL SEPARATOR LINE
+                  // ➖ 4. BEAUTIFUL SEPARATOR LINE
                   doc.moveDown(2);
-                  let lineY = Math.max(doc.y, 170); // Ensure it drops below both headers safely
+                  let lineY = Math.max(doc.y, 170); 
                   doc.moveTo(50, lineY).lineTo(545, lineY).lineWidth(2).strokeColor('#3b82f6').stroke();
                   doc.moveTo(50, lineY + 3).lineTo(545, lineY + 3).lineWidth(0.5).strokeColor('#e2e8f0').stroke();
 
-                  // 🧾 INVOICE TITLE
+                  // 🧾 5. INVOICE TITLE
                   doc.font('Helvetica-Bold').fontSize(22).fillColor('#0f172a').text('FACTURE D\'ABONNEMENT', 50, lineY + 25, { align: 'center', letterSpacing: 2 });
                   doc.font('Helvetica').fontSize(10).fillColor('#64748b')
                      .text(`Date: ${new Date().toLocaleDateString('fr-FR')}`, 50, doc.y + 8, { align: 'center' })
                      .text(`N°: INV-${Math.floor(100000 + Math.random() * 900000)}`, 50, doc.y + 3, { align: 'center' });
 
-                  // 📊 TABLE
+                  // 📊 6. TABLE
                   doc.moveDown(3);
                   const tableTop = doc.y;
                   doc.rect(50, tableTop, 495, 35).fillAndStroke('#0f172a', '#0f172a');
@@ -239,11 +238,11 @@ const register = async (req, res) => {
                   const rowTop = tableTop + 35;
                   doc.rect(50, rowTop, 495, 45).fillAndStroke('#f8fafc', '#e2e8f0');
                   doc.fillColor('#334155').font('Helvetica-Bold').fontSize(11);
-                  doc.text(planNameForEmail, 65, rowTop + 16);
-                  doc.font('Helvetica').text(`${planDurationForEmail} Mois`, 300, rowTop + 16, { width: 100, align: 'center' });
-                  doc.font('Helvetica-Bold').fillColor('#0f172a').fontSize(13).text(`${Number(planPriceForEmail).toLocaleString()} DA`, 400, rowTop + 15, { width: 130, align: 'right' });
+                  doc.text(planNameForEmail || 'Forfait Personnalisé', 65, rowTop + 16);
+                  doc.font('Helvetica').text(`${planDurationForEmail || 12} Mois`, 300, rowTop + 16, { width: 100, align: 'center' });
+                  doc.font('Helvetica-Bold').fillColor('#0f172a').fontSize(13).text(`${Number(planPriceForEmail || 0).toLocaleString()} DA`, 400, rowTop + 15, { width: 130, align: 'right' });
 
-                  // ✍️ STAMP & SIGNATURE
+                  // ✍️ 7. STAMP & SIGNATURE
                   doc.moveDown(4);
                   const signY = doc.y;
                   doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, signY, { width: 195, align: 'center' });
@@ -252,18 +251,18 @@ const register = async (req, res) => {
                   if (stampPath) safeDrawImage(stampPath, 370, signY + 20, { width: 70 });
                   if (sigPath) safeDrawImage(sigPath, 440, signY + 30, { width: 100 });
 
-                  // 📞 BOTTOM FOOTER: Contacts & Finance
+                  // 📞 8. BOTTOM FOOTER SPLIT
                   const footerY = 730; 
                   doc.moveTo(50, footerY - 15).lineTo(545, footerY - 15).lineWidth(1).strokeColor('#e2e8f0').stroke();
                   
-                  // Left Side (Contacts)
+                  // Left (Contacts)
                   doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Contact & Support', 50, footerY);
                   doc.font('Helvetica').fillColor('#475569')
                      .text(`${mainOffice.address || 'Siège Social'} - ${mainOffice.wilaya || 'Algérie'}`, 50, footerY + 15)
                      .text(`Tel: ${mainOffice.mobile || mainOffice.whatsapp || '-'}`, 50, footerY + 28)
                      .text(`Email: ${saas.supportEmail || mainOffice.email || 'support@tensai-erp.com'}`, 50, footerY + 41);
 
-                  // Right Side (Finance)
+                  // Right (Bank Info)
                   doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Coordonnées Bancaires', 250, footerY, { width: 295, align: 'right' });
                   doc.font('Helvetica').fillColor('#475569')
                      .text(`Banque (RIB): ${saas.bankAccount || '-'}`, 250, footerY + 15, { width: 295, align: 'right' })
@@ -367,8 +366,8 @@ const requestPasswordReset = async (req, res) => {
         }, { strict: false });
 
         try {
-            await sendEmail({
-                email: user.email,
+            await transporter.sendMail({
+                from: process.env.EMAIL_USER || 'ERP System', to: user.email,
                 subject: "Password Reset Request",
                 html: `<h3>Reset Your Password</h3><p>Your 6-digit password reset code is: <b>${otp}</b></p><p>This code expires in 10 minutes.</p>`
             });

@@ -1,32 +1,30 @@
 const User = require('../models/User');
 const SaaSSettings = require('../models/SaaSSettings'); 
 const sendEmail = require('../utils/sendEmail');
+const bcrypt = require("bcryptjs");
 const PDFDocument = require('pdfkit'); 
 const fs = require('fs');
 const path = require('path');
-const bcrypt = require("bcryptjs"); 
 
-const extractUploadPath = (absolutePath) => {
-    if (!absolutePath) return "";
-    const normalized = absolutePath.replace(/\\/g, '/');
-    const uploadIndex = normalized.indexOf('uploads/');
-    return uploadIndex !== -1 ? normalized.substring(uploadIndex) : normalized;
-};
-
+// @desc    Get all Schools (Excluding Super Admin/Owner)
+// @route   GET /api/schools
 const getSchools = async (req, res) => {
   try {
     const schools = await User.find({ 
       role: 'director',
       schoolName: { $exists: true, $ne: "" } 
     }).select('-password');
+    
     res.json(schools);
   } catch (error) {
     res.status(500).json({ message: 'Server Error' });
   }
 };
 
+// @desc    Create a New School (Director)
+// @route   POST /api/schools
 const createSchool = async (req, res) => {
-  // 🌟 FIX 1: ADDED schoolWilaya SO IT SAVES CORRECTLY!
+  // 🌟 THE FIX: schoolWilaya and schoolAddress extracted perfectly
   const { name, email, password, schoolName, schoolWilaya, schoolAddress, subscriptionPlan, phone, planName, planPrice, planDuration } = req.body;
 
   try {
@@ -34,24 +32,21 @@ const createSchool = async (req, res) => {
     if (userExists) return res.status(400).json({ message: 'Email already exists' });
 
     const userData = {
-      name, email, password, phone, role: 'director', 
-      schoolName, schoolWilaya, schoolAddress,
-      subscriptionStatus: 'Active',
-      permissions: ['admissions', 'academic', 'comms', 'fees', 'hr_teachers', 'gate_access']
+      name, email, password, phone, role: 'director', schoolName, schoolWilaya, schoolAddress,
+      subscriptionStatus: 'Active', permissions: ['admissions', 'academic', 'comms', 'fees', 'hr_teachers', 'gate_access']
     };
 
-    // 🌟 FIX 2: BULLETPROOF LOGO EXTRACTOR
+    // 🌟 THE FIX: Your exact path method that works!
     if (req.file) {
-      userData.schoolLogo = extractUploadPath(req.file.path);
-    } else if (req.files && req.files.schoolLogo && req.files.schoolLogo[0]) {
-      userData.schoolLogo = extractUploadPath(req.files.schoolLogo[0].path);
+      userData.schoolLogo = req.file.path.replace(/\\/g, '/');
     } else if (req.body.schoolLogo) {
-      userData.schoolLogo = extractUploadPath(req.body.schoolLogo);
+      userData.schoolLogo = req.body.schoolLogo;
     }
 
     if (planName) {
         userData.subscription = {
-            planName: planName, price: Number(planPrice || 0),
+            planName: planName,
+            price: Number(planPrice || 0),
             startDate: new Date(),
             endDate: new Date(new Date().setMonth(new Date().getMonth() + Number(planDuration || 12))),
             status: 'Active'
@@ -59,11 +54,13 @@ const createSchool = async (req, res) => {
     }
 
     const user = new User(userData);
-    if (subscriptionPlan) user.set('subscriptionPlan', subscriptionPlan, { strict: false });
+    if (subscriptionPlan) {
+        user.set('subscriptionPlan', subscriptionPlan, { strict: false });
+    }
 
     await user.save();
 
-    // 🌟 AUTOMATED EMAIL AND PDF ENGINE (Identical to authController)
+    // 🌟 AUTOMATED EMAIL AND PDF ENGINE (Matches AuthController perfectly)
     if (email && email.includes('@')) {
         setTimeout(async () => {
             try {
@@ -87,14 +84,17 @@ const createSchool = async (req, res) => {
                             <h2 style="color: #0f172a; margin-top: 0; font-size: 22px;">Bienvenue sur ${saas.platformName || 'Tensai ERP'}</h2>
                             <p style="font-size: 15px; line-height: 1.6;">Cher(e) Directeur/Directrice <strong>${name}</strong>,</p>
                             <p style="font-size: 15px; line-height: 1.6;">Votre établissement <strong>${schoolName}</strong> a été activé avec succès sur notre plateforme.</p>
+                            
                             <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; text-align: center; border: 1px solid #e2e8f0;">
                                 <p style="margin: 0 0 8px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #64748b;">Vos Identifiants d'Accès</p>
                                 <p style="margin: 0 0 10px 0; font-size: 16px;"><strong>Email :</strong> <span style="color: #2563eb;">${email}</span></p>
                                 <p style="margin: 0; font-size: 16px;"><strong>Mot de passe :</strong> <span style="font-family: monospace; background-color: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 2px;">${password}</span></p>
                             </div>
+
                             <div style="background-color: #eff6ff; padding: 15px; border-radius: 8px; border-left: 4px solid #3b82f6; margin-bottom: 25px;">
                                 <p style="margin: 0; color: #1e3a8a; font-size: 14px;">📄 <strong>Facture d'Abonnement :</strong> Veuillez trouver en pièce jointe la facture officielle de votre souscription au format PDF.</p>
                             </div>
+                            
                             <div style="text-align: center; margin-top: 30px;">
                                 <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 15px;">Accéder à la Plateforme</a>
                             </div>
@@ -102,7 +102,6 @@ const createSchool = async (req, res) => {
                         <div style="text-align: center; padding: 20px; color: #94a3b8; font-size: 12px;">
                             <p style="margin: 5px 0;">📍 ${mainOffice.address || '-'} - ${mainOffice.wilaya || '-'}</p>
                             <p style="margin: 5px 0;">📞 ${mainOffice.mobile || mainOffice.whatsapp || '-'} &nbsp;|&nbsp; ✉️ ${saas.supportEmail || mainOffice.email || 'support@tensai-erp.com'}</p>
-                            <p style="margin: 15px 0 0 0;">&copy; ${new Date().getFullYear()} ${saas.platformName || 'Tensai ERP'}. Tous droits réservés.</p>
                         </div>
                     </div>
                     `;
@@ -120,7 +119,7 @@ const createSchool = async (req, res) => {
                 });
 
                 // =========================================================
-                // 📄 100% PERFECTED PROFESSIONAL PDF INVOICE
+                // 📄 THE ENTERPRISE PDF INVOICE
                 // =========================================================
                 const safeDrawImage = (imgPath, x, y, options) => {
                     if (imgPath && fs.existsSync(imgPath)) {
@@ -202,7 +201,7 @@ const createSchool = async (req, res) => {
                 if (stampPath) safeDrawImage(stampPath, 370, signY + 20, { width: 70 });
                 if (sigPath) safeDrawImage(sigPath, 440, signY + 30, { width: 100 });
 
-                // 📞 BOTTOM FOOTER
+                // 📞 BOTTOM FOOTER SPLIT
                 const footerY = 730; 
                 doc.moveTo(50, footerY - 15).lineTo(545, footerY - 15).lineWidth(1).strokeColor('#e2e8f0').stroke();
                 
@@ -295,10 +294,11 @@ const updateSchool = async (req, res) => {
         updateData.password = await bcrypt.hash(req.body.password, salt);
     }
 
+    // 🌟 THE FIX: Your exact path method that works perfectly!
     if (req.file) {
-      updateData.schoolLogo = extractUploadPath(req.file.path);
+      updateData.schoolLogo = req.file.path.replace(/\\/g, '/');
     } else if (req.body.schoolLogo) {
-      updateData.schoolLogo = extractUploadPath(req.body.schoolLogo);
+      updateData.schoolLogo = req.body.schoolLogo;
     }
 
     const updatedUser = await User.findByIdAndUpdate(
