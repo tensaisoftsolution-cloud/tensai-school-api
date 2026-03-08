@@ -3,6 +3,14 @@ const SaaSSettings = require('../models/SaaSSettings');
 const sendEmail = require('../utils/sendEmail');
 const bcrypt = require("bcryptjs");
 
+// 🌟 THE FIX: This stops Render's absolute paths from breaking your image links!
+const extractUploadPath = (absolutePath) => {
+    if (!absolutePath) return "";
+    const normalized = absolutePath.replace(/\\/g, '/');
+    const uploadIndex = normalized.indexOf('uploads/');
+    return uploadIndex !== -1 ? normalized.substring(uploadIndex) : normalized;
+};
+
 // @desc    Get all Schools (Excluding Super Admin/Owner)
 // @route   GET /api/schools
 const getSchools = async (req, res) => {
@@ -21,7 +29,7 @@ const getSchools = async (req, res) => {
 // @desc    Create a New School (Director)
 // @route   POST /api/schools
 const createSchool = async (req, res) => {
-  const { name, email, password, schoolName, schoolWilaya, subscriptionPlan, phone, planName, planPrice, planDuration } = req.body;
+  const { name, email, password, schoolName, schoolWilaya, subscriptionPlan, phone, planName, planPrice, planDuration, schoolAddress } = req.body;
 
   try {
     const userExists = await User.findOne({ email });
@@ -35,14 +43,16 @@ const createSchool = async (req, res) => {
       role: 'director', 
       schoolName,
       schoolWilaya,
+      schoolAddress, // Added to ensure it saves!
       subscriptionStatus: 'Active',
       permissions: ['admissions', 'academic', 'comms', 'fees', 'hr_teachers', 'gate_access']
     };
 
+    // 🌟 THE FIX: Extracting clean paths for the database
     if (req.file) {
-      userData.schoolLogo = req.file.path.replace(/\\/g, '/');
+      userData.schoolLogo = extractUploadPath(req.file.path);
     } else if (req.body.schoolLogo) {
-      userData.schoolLogo = req.body.schoolLogo;
+      userData.schoolLogo = extractUploadPath(req.body.schoolLogo);
     }
 
     if (planName) {
@@ -60,66 +70,59 @@ const createSchool = async (req, res) => {
 
     await user.save();
 
-   // 🌟 AUTOMATED FRENCH INVOICE EMAIL ENGINE (FORCED AWAIT)
-    try {
-        const saas = await SaaSSettings.findOne({}) || {};
-        const mainOffice = saas.offices && saas.offices.length > 0 ? saas.offices[0] : {};
-        const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
-        
-        const logoUrl = getFullUrl(saas.platformLogo);
-        const stampUrl = getFullUrl(saas.electronicStamp);
-        const sigUrl = getFullUrl(saas.electronicSignature);
-        
-        const emailHtml = `
-        <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 750px; margin: auto; background-color: #f8fafc; padding: 20px; color: #334155;">
+    // 🌟 THE FIX: Using the proven setTimeout pattern from studentController!
+    setTimeout(async () => {
+        try {
+            const saas = await SaaSSettings.findOne({}) || {};
+            const mainOffice = saas.offices && saas.offices.length > 0 ? saas.offices[0] : {};
+            const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
             
-            <div style="text-align: center; padding: 30px; background-color: #ffffff; border-radius: 12px 12px 0 0; border-bottom: 4px solid ${saas.platformColor || '#2563eb'};">
-                ${logoUrl ? `<img src="${logoUrl}" style="max-height: 70px;" alt="Logo" />` : `<h1 style="color: ${saas.platformColor || '#2563eb'}; margin: 0;">${saas.platformName || 'Tensai ERP'}</h1>`}
-            </div>
+            const logoUrl = getFullUrl(saas.platformLogo);
+            const stampUrl = getFullUrl(saas.electronicStamp);
+            const sigUrl = getFullUrl(saas.electronicSignature);
             
-            <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 12px 12px; margin-bottom: 20px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
-                <h2 style="color: #0f172a; margin-top: 0;">Bienvenue sur ${saas.platformName || 'Tensai ERP'}</h2>
-                <p style="font-size: 16px;">Cher(e) Directeur/Directrice <strong>${name}</strong>,</p>
-                <p style="font-size: 16px;">Votre établissement <strong>${schoolName}</strong> a été enregistré avec succès. Voici vos identifiants de connexion exclusifs :</p>
-                
-                <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; text-align: center; border: 1px solid #e2e8f0;">
-                    <p style="margin: 0 0 10px 0; font-size: 16px;"><strong>Email de connexion :</strong> <span style="color: #2563eb;">${email}</span></p>
-                    <p style="margin: 0; font-size: 16px;"><strong>Mot de passe :</strong> <span style="font-family: monospace; background-color: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 2px;">${password}</span></p>
+            const emailHtml = `
+            <div style="font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; max-width: 750px; margin: auto; background-color: #f8fafc; padding: 20px; color: #334155;">
+                <div style="text-align: center; padding: 30px; background-color: #ffffff; border-radius: 12px 12px 0 0; border-bottom: 4px solid ${saas.platformColor || '#2563eb'};">
+                    ${logoUrl ? `<img src="${logoUrl}" style="max-height: 70px;" alt="Logo" />` : `<h1 style="color: ${saas.platformColor || '#2563eb'}; margin: 0;">${saas.platformName || 'Tensai ERP'}</h1>`}
                 </div>
-            </div>
-
-            <div style="background-color: #ffffff; padding: 40px; border-radius: 12px; position: relative; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); border: 1px solid #cbd5e1;">
-                ${logoUrl ? `<img src="${logoUrl}" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); opacity: 0.04; width: 80%; max-width: 400px; pointer-events: none;" alt="" />` : ''}
-                
-                <div style="position: relative; z-index: 10;">
-                    <div style="text-align: center; border-bottom: 2px dashed #e2e8f0; padding-bottom: 20px; margin-bottom: 30px;">
-                        <h1 style="margin: 0; color: #0f172a; font-size: 24px; text-transform: uppercase; letter-spacing: 1px;">Facture d'Abonnement</h1>
-                        <p style="margin: 10px 0 0 0; color: #475569; font-size: 11px; line-height: 1.6;">
-                            <strong>RC:</strong> ${saas.registerCommerceNumber || '-'} &nbsp;|&nbsp; <strong>NIF:</strong> ${saas.nifNumber || '-'} &nbsp;|&nbsp; <strong>NIS:</strong> ${saas.nisNumber || '-'} &nbsp;|&nbsp; <strong>Art:</strong> ${saas.articleNumber || '-'}<br/>
-                            <strong>Compte Bancaire / RIB:</strong> ${saas.bankAccount || '-'} &nbsp;|&nbsp; <strong>CCP:</strong> ${saas.ccpAccount || '-'} &nbsp;|&nbsp; <strong>BaridiMob:</strong> ${saas.baridiNumber || '-'}
-                        </p>
+                <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 12px 12px; margin-bottom: 20px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+                    <h2 style="color: #0f172a; margin-top: 0;">Bienvenue sur ${saas.platformName || 'Tensai ERP'}</h2>
+                    <p style="font-size: 16px;">Cher(e) Directeur/Directrice <strong>${name}</strong>,</p>
+                    <p style="font-size: 16px;">Votre établissement <strong>${schoolName}</strong> a été enregistré avec succès. Voici vos identifiants de connexion exclusifs :</p>
+                    <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; text-align: center; border: 1px solid #e2e8f0;">
+                        <p style="margin: 0 0 10px 0; font-size: 16px;"><strong>Email de connexion :</strong> <span style="color: #2563eb;">${email}</span></p>
+                        <p style="margin: 0; font-size: 16px;"><strong>Mot de passe :</strong> <span style="font-family: monospace; background-color: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 2px;">${password}</span></p>
                     </div>
-
-                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 40px; font-size: 15px;">
-                        <thead>
-                            <tr style="background-color: #f8fafc; border-bottom: 2px solid #cbd5e1;">
-                                <th style="padding: 15px; text-align: left; color: #475569;">Description du Forfait</th>
-                                <th style="padding: 15px; text-align: center; color: #475569;">Durée</th>
-                                <th style="padding: 15px; text-align: right; color: #475569;">Montant (DA)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td style="padding: 15px; border-bottom: 1px solid #e2e8f0; font-weight: bold; color: #0f172a;">${planName || 'Forfait Personnalisé'}</td>
-                                <td style="padding: 15px; border-bottom: 1px solid #e2e8f0; text-align: center;">${planDuration || 12} Mois</td>
-                                <td style="padding: 15px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: bold; color: #0f172a; font-size: 18px;">${planPrice ? Number(planPrice).toLocaleString() : 0}</td>
-                            </tr>
-                        </tbody>
-                    </table>
-
+                </div>
+                <div style="background-color: #ffffff; padding: 40px; border-radius: 12px; position: relative; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); border: 1px solid #cbd5e1;">
+                    <div style="position: relative; z-index: 10;">
+                        <div style="text-align: center; border-bottom: 2px dashed #e2e8f0; padding-bottom: 20px; margin-bottom: 30px;">
+                            <h1 style="margin: 0; color: #0f172a; font-size: 24px; text-transform: uppercase; letter-spacing: 1px;">Facture d'Abonnement</h1>
+                            <p style="margin: 10px 0 0 0; color: #475569; font-size: 11px; line-height: 1.6;">
+                                <strong>RC:</strong> ${saas.registerCommerceNumber || '-'} &nbsp;|&nbsp; <strong>NIF:</strong> ${saas.nifNumber || '-'} &nbsp;|&nbsp; <strong>NIS:</strong> ${saas.nisNumber || '-'} &nbsp;|&nbsp; <strong>Art:</strong> ${saas.articleNumber || '-'}<br/>
+                                <strong>Compte Bancaire:</strong> ${saas.bankAccount || '-'} &nbsp;|&nbsp; <strong>CCP:</strong> ${saas.ccpAccount || '-'} &nbsp;|&nbsp; <strong>BaridiMob:</strong> ${saas.baridiNumber || '-'}
+                            </p>
+                        </div>
+                        <table style="width: 100%; border-collapse: collapse; margin-bottom: 40px; font-size: 15px;">
+                            <thead>
+                                <tr style="background-color: #f8fafc; border-bottom: 2px solid #cbd5e1;">
+                                    <th style="padding: 15px; text-align: left; color: #475569;">Description du Forfait</th>
+                                    <th style="padding: 15px; text-align: center; color: #475569;">Durée</th>
+                                    <th style="padding: 15px; text-align: right; color: #475569;">Montant (DA)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td style="padding: 15px; border-bottom: 1px solid #e2e8f0; font-weight: bold; color: #0f172a;">${planName || 'Forfait Personnalisé'}</td>
+                                    <td style="padding: 15px; border-bottom: 1px solid #e2e8f0; text-align: center;">${planDuration || 12} Mois</td>
+                                    <td style="padding: 15px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: bold; color: #0f172a; font-size: 18px;">${planPrice ? Number(planPrice).toLocaleString() : 0}</td>
+                                </tr>
+                            </tbody>
+                        </table>
                         <div style="display: flex; justify-content: flex-end;">
                             <div style="text-align: center; width: 280px;">
-                                <p style="margin: 0 0 15px 0; font-weight: bold; color: #475569; font-size: 13px; text-transform: uppercase;">Cachet et Signature de l'Administration</p>
+                                <p style="margin: 0 0 15px 0; font-weight: bold; color: #475569; font-size: 13px; text-transform: uppercase;">Cachet et Signature</p>
                                 <div style="display: flex; justify-content: center; align-items: center; gap: 15px;">
                                     ${stampUrl ? `<img src="${stampUrl}" style="max-width: 100px; max-height: 100px; object-fit: contain;" alt="Stamp" />` : ''}
                                     ${sigUrl ? `<img src="${sigUrl}" style="max-width: 140px; max-height: 80px; object-fit: contain;" alt="Signature" />` : ''}
@@ -128,34 +131,26 @@ const createSchool = async (req, res) => {
                         </div>
                     </div>
                 </div>
-
                 <div style="text-align: center; padding: 30px 20px; color: #64748b; font-size: 13px;">
-                    <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-bottom: 25px;">Accéder à votre plateforme SaaS</a>
-                    
+                    <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-bottom: 25px;">Accéder à la plateforme</a>
                     <p style="margin: 5px 0;"><strong>${saas.platformName || 'Tensai ERP'}</strong></p>
-                    <p style="margin: 5px 0;">📍 ${mainOffice.address || 'Adresse Non Définie'} - ${mainOffice.wilaya || 'Wilaya'}</p>
+                    <p style="margin: 5px 0;">📍 ${mainOffice.address || '-'} - ${mainOffice.wilaya || '-'}</p>
                     <p style="margin: 5px 0;">📞 ${mainOffice.mobile || mainOffice.whatsapp || '-'} &nbsp;|&nbsp; ✉️ support@tensai-erp.com</p>
-                    <p style="margin: 20px 0 0 0; opacity: 0.7;">&copy; ${new Date().getFullYear()} Tous droits réservés.</p>
                 </div>
             </div>
             `;
 
-        console.log("Attempting to send Registration Email to:", email.trim());
-        
-        // 🌟 FORCED AWAIT: Server will NOT progress until email is dispatched
-        await sendEmail({
-            email: email.trim(),
-            subject: `Bienvenue sur ${saas.platformName || 'Tensai ERP'} - Facture d'Abonnement`,
-            html: emailHtml
-        });
-        
-        console.log("✅ Email sent successfully!");
+            await sendEmail({
+                email: email.trim(),
+                subject: `Bienvenue sur ${saas.platformName || 'Tensai ERP'} - Facture d'Abonnement`,
+                html: emailHtml
+            });
+        } catch (emailErr) {
+            console.error("School Email Failed", emailErr);
+        }
+    }, 1000);
 
-    } catch (emailErr) {
-        console.error("❌ Failed to send Welcome/Bill Email:", emailErr);
-    }
-
-    res.status(201).json(user); // 🌟 Response fires ONLY after email completes
+    res.status(201).json(user);
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
@@ -222,10 +217,11 @@ const updateSchool = async (req, res) => {
         updateData.password = await bcrypt.hash(req.body.password, salt);
     }
 
+    // 🌟 THE FIX: Extracting clean paths during update as well!
     if (req.file) {
-      updateData.schoolLogo = req.file.path.replace(/\\/g, '/');
+      updateData.schoolLogo = extractUploadPath(req.file.path);
     } else if (req.body.schoolLogo) {
-      updateData.schoolLogo = req.body.schoolLogo;
+      updateData.schoolLogo = extractUploadPath(req.body.schoolLogo);
     }
 
     const updatedUser = await User.findByIdAndUpdate(req.params.id, { $set: updateData }, { new: true, strict: false });
