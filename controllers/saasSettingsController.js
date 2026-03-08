@@ -51,16 +51,24 @@ const updateSaaSBranding = async (req, res) => {
             try { settings.offices = JSON.parse(req.body.offices); } catch(e) {}
         }
         
-        // 🌟 3. Save Uploaded Files
+        // 🌟 3. MAP AND SAVE THE UPLOADED IMAGES
+        // This ensures the database always receives a clean 'uploads/saas/filename.png' string!
+        const extractUploadPath = (absolutePath) => {
+            if (!absolutePath) return "";
+            const normalized = absolutePath.replace(/\\/g, '/');
+            const uploadIndex = normalized.indexOf('uploads/');
+            return uploadIndex !== -1 ? normalized.substring(uploadIndex) : normalized;
+        };
+
         if (req.files) {
             if (req.files.logo && req.files.logo[0]) {
-                settings.platformLogo = req.files.logo[0].path.replace(/\\/g, '/');
+                settings.platformLogo = extractUploadPath(req.files.logo[0].path);
             }
             if (req.files.electronicStamp && req.files.electronicStamp[0]) {
-                settings.electronicStamp = req.files.electronicStamp[0].path.replace(/\\/g, '/');
+                settings.electronicStamp = extractUploadPath(req.files.electronicStamp[0].path);
             }
             if (req.files.electronicSignature && req.files.electronicSignature[0]) {
-                settings.electronicSignature = req.files.electronicSignature[0].path.replace(/\\/g, '/');
+                settings.electronicSignature = extractUploadPath(req.files.electronicSignature[0].path);
             }
         }
 

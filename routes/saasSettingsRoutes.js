@@ -8,9 +8,10 @@ const { protect, authorize } = require('../middleware/authMiddleware');
 
 const saasStorage = multer.diskStorage({
     destination(req, file, cb) {
+        // 🌟 FORCE ABSOLUTE PATH: Ensures it drops straight into the mounted disk
         const absoluteDir = path.join(__dirname, '../uploads/saas');
         if (!fs.existsSync(absoluteDir)) fs.mkdirSync(absoluteDir, { recursive: true });
-        cb(null, 'uploads/saas/'); 
+        cb(null, absoluteDir); 
     },
     filename(req, file, cb) {
         cb(null, `${file.fieldname}_${Date.now()}${path.extname(file.originalname)}`);

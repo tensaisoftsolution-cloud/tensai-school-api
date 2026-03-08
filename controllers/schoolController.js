@@ -60,7 +60,7 @@ const createSchool = async (req, res) => {
 
     await user.save();
 
-    // 🌟 FORCED AWAIT TO GUARANTEE EMAIL SENDS BEFORE RENDER CLOSES THE REQUEST
+   // 🌟 AUTOMATED FRENCH INVOICE EMAIL ENGINE (FORCED AWAIT)
     try {
         const saas = await SaaSSettings.findOne({}) || {};
         const mainOffice = saas.offices && saas.offices.length > 0 ? saas.offices[0] : {};
@@ -117,42 +117,45 @@ const createSchool = async (req, res) => {
                         </tbody>
                     </table>
 
-                    <div style="display: flex; justify-content: flex-end;">
-                        <div style="text-align: center; width: 280px;">
-                            <p style="margin: 0 0 15px 0; font-weight: bold; color: #475569; font-size: 13px; text-transform: uppercase;">Cachet et Signature de l'Administration</p>
-                            <div style="display: flex; justify-content: center; align-items: center; gap: 15px;">
-                                ${stampUrl ? `<img src="${stampUrl}" style="max-width: 100px; max-height: 100px; object-fit: contain;" alt="Stamp" />` : ''}
-                                ${sigUrl ? `<img src="${sigUrl}" style="max-width: 140px; max-height: 80px; object-fit: contain;" alt="Signature" />` : ''}
+                        <div style="display: flex; justify-content: flex-end;">
+                            <div style="text-align: center; width: 280px;">
+                                <p style="margin: 0 0 15px 0; font-weight: bold; color: #475569; font-size: 13px; text-transform: uppercase;">Cachet et Signature de l'Administration</p>
+                                <div style="display: flex; justify-content: center; align-items: center; gap: 15px;">
+                                    ${stampUrl ? `<img src="${stampUrl}" style="max-width: 100px; max-height: 100px; object-fit: contain;" alt="Stamp" />` : ''}
+                                    ${sigUrl ? `<img src="${sigUrl}" style="max-width: 140px; max-height: 80px; object-fit: contain;" alt="Signature" />` : ''}
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <div style="text-align: center; padding: 30px 20px; color: #64748b; font-size: 13px;">
-                <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-bottom: 25px;">Accéder à votre plateforme SaaS</a>
-                
-                <p style="margin: 5px 0;"><strong>${saas.platformName || 'Tensai ERP'}</strong></p>
-                <p style="margin: 5px 0;">📍 ${mainOffice.address || 'Adresse Non Définie'} - ${mainOffice.wilaya || 'Wilaya'}</p>
-                <p style="margin: 5px 0;">📞 ${mainOffice.mobile || mainOffice.whatsapp || '-'} &nbsp;|&nbsp; ✉️ support@tensai-erp.com</p>
-                <p style="margin: 20px 0 0 0; opacity: 0.7;">&copy; ${new Date().getFullYear()} Tous droits réservés.</p>
+                <div style="text-align: center; padding: 30px 20px; color: #64748b; font-size: 13px;">
+                    <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 16px; margin-bottom: 25px;">Accéder à votre plateforme SaaS</a>
+                    
+                    <p style="margin: 5px 0;"><strong>${saas.platformName || 'Tensai ERP'}</strong></p>
+                    <p style="margin: 5px 0;">📍 ${mainOffice.address || 'Adresse Non Définie'} - ${mainOffice.wilaya || 'Wilaya'}</p>
+                    <p style="margin: 5px 0;">📞 ${mainOffice.mobile || mainOffice.whatsapp || '-'} &nbsp;|&nbsp; ✉️ support@tensai-erp.com</p>
+                    <p style="margin: 20px 0 0 0; opacity: 0.7;">&copy; ${new Date().getFullYear()} Tous droits réservés.</p>
+                </div>
             </div>
-        </div>
-        `;
+            `;
 
         console.log("Attempting to send Registration Email to:", email.trim());
+        
+        // 🌟 FORCED AWAIT: Server will NOT progress until email is dispatched
         await sendEmail({
             email: email.trim(),
             subject: `Bienvenue sur ${saas.platformName || 'Tensai ERP'} - Facture d'Abonnement`,
             html: emailHtml
         });
+        
         console.log("✅ Email sent successfully!");
 
     } catch (emailErr) {
         console.error("❌ Failed to send Welcome/Bill Email:", emailErr);
     }
 
-    res.status(201).json(user);
+    res.status(201).json(user); // 🌟 Response fires ONLY after email completes
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
