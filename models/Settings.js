@@ -7,7 +7,7 @@ const settingsSchema = mongoose.Schema({
   schoolName: { type: String, default: "" },
   primaryColor: { type: String, default: "#2563eb" },
   logo: { type: String, default: "" },
-  supportEmail: { type: String, default: "" }, // 🌟 NEW
+  supportEmail: { type: String, default: "" }, 
 
   // 🌟 LEGAL INFO
   registerCommerceNumber: { type: String, default: "" },
@@ -20,6 +20,7 @@ const settingsSchema = mongoose.Schema({
   electronicSignature: { type: String, default: "" },
 
   // 🌟 FINANCE
+  bankAccount: { type: String, default: "" }, // 🌟 ADDED BANK ACCOUNT
   baridiMob: {
     ccp: { type: String, default: "" },
     rip: { type: String, default: "" },

@@ -1,4 +1,4 @@
-const SchoolSettings = require('../models/Settings'); // Or whatever you named your model!
+const SchoolSettings = require('../models/Settings'); 
 const User = require('../models/User'); 
 const SaaSSettings = require('../models/SaaSSettings'); 
 const { createLog } = require('./logController');
@@ -56,7 +56,6 @@ const getSettings = async (req, res) => {
   }
 };
 
-// 🌟 UPGRADED: Update Settings (Handles FormData & Files)
 const updateSettings = async (req, res) => {
   try {
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
@@ -66,10 +65,11 @@ const updateSettings = async (req, res) => {
         settings = new SchoolSettings({ schoolId });
     }
 
-    // 1. Save Text Fields
+    // 🌟 1. Save Text Fields (Added bankAccount)
     const textFields = [
         'schoolName', 'primaryColor', 'supportEmail', 
-        'registerCommerceNumber', 'nifNumber', 'nisNumber', 'articleNumber'
+        'registerCommerceNumber', 'nifNumber', 'nisNumber', 'articleNumber',
+        'bankAccount' 
     ];
     
     textFields.forEach(field => {
