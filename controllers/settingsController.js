@@ -65,9 +65,10 @@ const updateSettings = async (req, res) => {
         settings = new SchoolSettings({ schoolId });
     }
 
-    // 🌟 1. Save Text Fields (Added bankAccount)
+    // 🌟 1. Save Text Fields (Added address and wilaya)
     const textFields = [
         'schoolName', 'primaryColor', 'supportEmail', 
+        'address', 'wilaya',
         'registerCommerceNumber', 'nifNumber', 'nisNumber', 'articleNumber',
         'bankAccount' 
     ];
