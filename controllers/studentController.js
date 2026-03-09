@@ -7,6 +7,7 @@ const path = require('path');
 const mongoose = require('mongoose'); 
 const { archiveStudentFolder } = require('../utils/archiveSystem');
 const sendEmail = require('../utils/sendEmail');
+const PDFDocument = require('pdfkit');
 
 // 🌟 BULLETPROOF SETTINGS LOADER
 let SettingsModel;
@@ -469,20 +470,168 @@ const createStudent = async (req, res) => {
         await createLog(schoolId, req.user.name, actorRole, 'Register Student', `Enrolled: ${student.name}`);
     }
 
-    // 🌟 EMAIL FIRING LOGIC WITH NEW SAAS BRANDED TEMPLATES
+    // 🌟 EMAIL FIRING LOGIC WITH NEW SCHOOL BRANDED PDF INVOICE
     setTimeout(async () => {
-        if (isNewParent && parentToEmail && parentToEmail.email) {
-            const parentHtml = generateParentWelcomeEmail(
-                parentToEmail.name, 
-                parentToEmail.email, 
-                parentPassword, 
-                schoolName,
-                paymentObj,
-                student.name
-            );
-            try { await sendEmail({ email: parentToEmail.email, subject: `Welcome to ${schoolName} - Parent Portal`, html: parentHtml }); } catch (e) { console.error("Parent Email Failed"); }
+        // 1. Send Parent Email with PDF Invoice (Even if parent exists, they need the bill for this specific new student!)
+        if (req.body.parentEmail && req.body.parentEmail.includes('@')) {
+            const targetParentEmail = req.body.parentEmail.trim();
+            const targetParentName = req.body.parentName || (parentToEmail ? parentToEmail.name : 'Parent');
+
+            try {
+                // Fetch the Director's specific settings for the PDF branding & legal info
+                let settings = null;
+                if (SettingsModel) {
+                    settings = await SettingsModel.findOne({ schoolId });
+                }
+                settings = settings || {};
+
+                const doc = new PDFDocument({ size: 'A4', margin: 50 });
+                const buffers = [];
+                doc.on('data', buffers.push.bind(buffers));
+                doc.on('end', async () => {
+                    const pdfData = Buffer.concat(buffers);
+                    
+                    const parentHtml = generateParentWelcomeEmail(
+                        targetParentName, 
+                        targetParentEmail, 
+                        parentPassword, 
+                        schoolName,
+                        paymentObj,
+                        student.name
+                    );
+
+                    try { 
+                        await sendEmail({ 
+                            email: targetParentEmail, 
+                            subject: `Facture d'Inscription / Registration Invoice - ${schoolName}`, 
+                            html: parentHtml,
+                            attachments: [{
+                                filename: `Facture_${student.name.replace(/\s+/g, '_')}.pdf`,
+                                content: pdfData,
+                                contentType: 'application/pdf'
+                            }]
+                        }); 
+                        console.log("✅ Parent Email & School PDF Sent!");
+                    } catch (e) { 
+                        console.error("Parent Email Failed", e); 
+                    }
+                });
+
+                // =========================================================
+                // 📄 THE SCHOOL'S ENTERPRISE PDF INVOICE 
+                // =========================================================
+                const safeDrawImage = (imgPath, x, y, options) => {
+                    if (imgPath && fs.existsSync(imgPath)) {
+                        try { doc.image(imgPath, x, y, options); } catch(e){}
+                    }
+                };
+
+                const localSchoolLogo = settings.logo ? path.join(__dirname, '../', settings.logo) : null;
+
+                // 💧 WATERMARK (School Logo)
+                if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
+                    doc.save();
+                    doc.opacity(0.08);
+                    doc.image(localSchoolLogo, 147, 380, { width: 300 });
+                    doc.restore();
+                }
+
+                // 🏢 HEADER LEFT: SCHOOL INFO
+                let leftY = 50;
+                if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
+                    safeDrawImage(localSchoolLogo, 50, leftY, { fit: [100, 45] });
+                    leftY += 55;
+                }
+                doc.font('Helvetica-Bold').fontSize(16).fillColor('#0f172a').text(schoolName, 50, leftY);
+                doc.font('Helvetica').fontSize(9).fillColor('#475569')
+                   .text(`RC: ${settings.registerCommerceNumber || '-'}`, 50, doc.y + 4)
+                   .text(`NIF: ${settings.nifNumber || '-'}`, 50, doc.y + 2)
+                   .text(`NIS: ${settings.nisNumber || '-'}`, 50, doc.y + 2)
+                   .text(`Art: ${settings.articleNumber || '-'}`, 50, doc.y + 2);
+
+                // 👨‍👩‍👦 HEADER RIGHT: PARENT / STUDENT INFO
+                doc.font('Helvetica-Bold').fontSize(10).fillColor(settings.primaryColor || '#ea580c').text('Facturé à:', 250, 50, { align: 'right', width: 295 });
+                doc.font('Helvetica-Bold').fontSize(14).fillColor('#0f172a').text(targetParentName, 250, doc.y + 4, { align: 'right', width: 295 });
+                doc.font('Helvetica').fontSize(10).fillColor('#475569')
+                   .text(`Tuteur de: ${student.name}`, 250, doc.y + 3, { align: 'right', width: 295 })
+                   .text(`Email: ${targetParentEmail}`, 250, doc.y + 2, { align: 'right', width: 295 })
+                   .text(`Classe: ${student.studentClass || student.academicLevel || '-'}`, 250, doc.y + 2, { align: 'right', width: 295 });
+
+                // ➖ SEPARATOR LINE
+                doc.moveDown(2);
+                let lineY = Math.max(doc.y, 175); 
+                doc.moveTo(50, lineY).lineTo(545, lineY).lineWidth(2).strokeColor(settings.primaryColor || '#ea580c').stroke();
+                doc.moveTo(50, lineY + 3).lineTo(545, lineY + 3).lineWidth(0.5).strokeColor('#e2e8f0').stroke();
+
+                // 🧾 INVOICE TITLE
+                doc.font('Helvetica-Bold').fontSize(22).fillColor('#0f172a').text('FACTURE D\'INSCRIPTION', 50, lineY + 25, { align: 'center', letterSpacing: 2 });
+                doc.font('Helvetica').fontSize(10).fillColor('#64748b')
+                   .text(`Date: ${new Date().toLocaleDateString('fr-FR')}`, 50, doc.y + 8, { align: 'center' })
+                   .text(`N°: INV-${Math.floor(100000 + Math.random() * 900000)}`, 50, doc.y + 3, { align: 'center' });
+
+                // 📊 TABLE HEADER
+                doc.moveDown(3);
+                let tableTop = doc.y;
+                doc.rect(50, tableTop, 495, 35).fillAndStroke('#0f172a', '#0f172a');
+                doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(11);
+                doc.text('Description', 65, tableTop + 12);
+                doc.text('Montant (DA)', 400, tableTop + 12, { width: 130, align: 'right' });
+
+                // 📊 TABLE ROWS (Dynamic Loop for Extra Fees)
+                let rowTop = tableTop + 35;
+                const drawRow = (desc, amount, isBold = false, bgColor = '#ffffff', textColor = '#334155') => {
+                    doc.rect(50, rowTop, 495, 35).fillAndStroke(bgColor, '#e2e8f0');
+                    doc.fillColor(textColor).font(isBold ? 'Helvetica-Bold' : 'Helvetica').fontSize(11);
+                    doc.text(desc, 65, rowTop + 12);
+                    doc.font('Helvetica-Bold').text(`${Number(amount).toLocaleString()} DA`, 400, rowTop + 11, { width: 130, align: 'right' });
+                    rowTop += 35;
+                };
+
+                drawRow('Frais de Scolarité (Base Fee)', paymentObj.baseFee);
+                
+                if (paymentObj.extraFees && paymentObj.extraFees.length > 0) {
+                    paymentObj.extraFees.forEach(fee => {
+                        drawRow(`Frais Supplémentaire: ${fee.name}`, fee.fee);
+                    });
+                }
+
+                const balance = paymentObj.totalAmount - paymentObj.amountPaid;
+                
+                drawRow('TOTAL À PAYER', paymentObj.totalAmount, true, '#f8fafc', '#0f172a');
+                drawRow('Montant Versé', paymentObj.amountPaid, true, '#f0fdf4', '#16a34a'); // Green tint for paid
+                drawRow('Reste à Payer (Balance)', balance, true, balance > 0 ? '#fef2f2' : '#ffffff', balance > 0 ? '#dc2626' : '#0f172a'); // Red tint if debt
+
+                // ✍️ STAMP & SIGNATURE (Overlapping properly)
+                doc.moveDown(4);
+                const signY = rowTop + 30;
+                doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, signY, { width: 195, align: 'center' });
+                
+                const stampPath = settings.electronicStamp ? path.join(__dirname, '../', settings.electronicStamp) : null;
+                const sigPath = settings.electronicSignature ? path.join(__dirname, '../', settings.electronicSignature) : null;
+                
+                if (stampPath) safeDrawImage(stampPath, 400, signY + 15, { width: 80 });
+                if (sigPath) safeDrawImage(sigPath, 415, signY + 25, { width: 110 });
+
+                // 📞 BOTTOM FOOTER
+                const footerY = 730; 
+                doc.moveTo(50, footerY - 15).lineTo(545, footerY - 15).lineWidth(1).strokeColor('#e2e8f0').stroke();
+                
+                doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Contact & Support', 50, footerY);
+                doc.font('Helvetica').fillColor('#475569')
+                   .text(`Email: ${settings.supportEmail || req.user.email || '-'}`, 50, footerY + 15);
+
+                doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Coordonnées Bancaires', 250, footerY, { width: 295, align: 'right' });
+                doc.font('Helvetica').fillColor('#475569')
+                   .text(`Compte CCP: ${settings.baridiMob?.ccp || '-'}`, 250, footerY + 15, { width: 295, align: 'right' })
+                   .text(`BaridiMob (RIP): ${settings.baridiMob?.rip || '-'}`, 250, footerY + 28, { width: 295, align: 'right' });
+
+                doc.end();
+            } catch (pdfErr) {
+                console.error("PDF Creation Failed:", pdfErr);
+            }
         }
         
+        // 2. Send Student Portal Access Email
         if (req.body.email && req.body.email.includes('@')) {
             const studentHtml = generateStudentWelcomeEmail(
                 student.name, 
