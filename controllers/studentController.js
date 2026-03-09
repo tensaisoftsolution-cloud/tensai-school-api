@@ -11,19 +11,15 @@ const PDFDocument = require('pdfkit');
 const SaaSSettings = require('../models/SaaSSettings');
 const SchoolSettings = require('../models/Settings');
 
-// 🌟 BULLETPROOF SETTINGS LOADER
+// 🌟 RENDER-SAFE SETTINGS LOADER
 let SettingsModel;
 try {
-    SettingsModel = mongoose.models.SecretarySettings || mongoose.models.Settings;
-    if (!SettingsModel) {
-        SettingsModel = require('../models/SecretarySettings');
-    }
-} catch (e1) {
-    try {
-        SettingsModel = require('../models/Settings');
-    } catch (e2) {
-        console.error("⚠️ CRITICAL: Could not load Settings model. Class dropdowns will be empty.");
-    }
+    // 1. Try to load the Secretary Settings (where the Classes/Years live)
+    SettingsModel = require('../models/SecretarySettings');
+} catch (error) {
+    console.log("⚠️ Notice: Falling back to main Settings model...");
+    // 2. If it fails (due to case-sensitivity or missing file), fallback safely to Director Settings
+    SettingsModel = require('../models/Settings');
 }
 
 const cleanDate = (input) => {
