@@ -491,24 +491,22 @@ const createStudent = async (req, res) => {
   // 🌟 EMAIL FIRING LOGIC WITH DUAL-BRANDED EMAILS & PDF INVOICE
     setTimeout(async () => {
         try {
-            // 1. FETCH BOTH SETTINGS EXPLICITLY TO GUARANTEE THE RIGHT SCHOOL NAME
             const saas = await SaaSSettings.findOne({}) || {};
             const settings = await SchoolSettings.findOne({ schoolId }) || {};
             const directorAccount = await User.findById(schoolId); 
             
-            const getFullUrl = (p) => p && p.trim() !== '' ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
+            const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
             const saasLogoUrl = getFullUrl(saas.platformLogo);
             const saasName = saas.platformName || "Tensai ERP";
             const schoolLogoUrl = getFullUrl(settings.logo);
             
             const finalSchoolName = settings.schoolName || (directorAccount ? directorAccount.schoolName : "") || "Tensai School";
 
-            // 🌟 FIX 1: Send Student Email FIRST so it never gets blocked by PDF errors!
+            // 🌟 FIX 1: Moved Student Email to the TOP so it NEVER gets blocked by PDF errors!
             if (req.body.email && req.body.email.includes('@')) {
-                const actualStudentEmail = req.body.email.trim();
                 const studentHtml = generateStudentWelcomeEmail(
                     student.name, 
-                    actualStudentEmail, 
+                    req.body.email.trim(), 
                     studentPassword, 
                     finalSchoolName, 
                     schoolLogoUrl,
@@ -517,13 +515,12 @@ const createStudent = async (req, res) => {
                 );
                 try { 
                     await sendEmail({ 
-                        email: actualStudentEmail, 
+                        email: req.body.email.trim(), 
                         subject: `Welcome to ${finalSchoolName} - Student Portal`, 
                         html: studentHtml 
                     }); 
-                    console.log("✅ Student Email Sent Successfully!");
                 } catch (e) { 
-                    console.error("❌ Student Email Failed:", e); 
+                    console.error("Student Email Failed:", e.message); 
                 }
             }
 
@@ -539,15 +536,8 @@ const createStudent = async (req, res) => {
                     const pdfData = Buffer.concat(buffers);
                     
                     const parentHtml = generateParentWelcomeEmail(
-                        targetParentName, 
-                        targetParentEmail, 
-                        parentPassword, 
-                        finalSchoolName, 
-                        paymentObj,
-                        student.name,
-                        schoolLogoUrl,
-                        saasName,     
-                        saasLogoUrl   
+                        targetParentName, targetParentEmail, parentPassword, finalSchoolName, 
+                        paymentObj, student.name, schoolLogoUrl, saasName, saasLogoUrl   
                     );
 
                     try { 
@@ -557,44 +547,39 @@ const createStudent = async (req, res) => {
                             html: parentHtml,
                             attachments: [{
                                 filename: `Facture_${student.name.replace(/\s+/g, '_')}.pdf`,
-                                content: pdfData,
-                                contentType: 'application/pdf'
+                                content: pdfData, contentType: 'application/pdf'
                             }]
                         }); 
-                        console.log("✅ Parent Email & School PDF Sent!");
                     } catch (e) { 
-                        console.error("❌ Parent Email Failed", e); 
+                        console.error("Parent Email Failed:", e.message); 
                     }
                 });
 
-                // 🌟 FIX 2: THE "EMPTY PATH" CRASH PREVENTER
-                // This ensures we only draw real images and not empty folder paths!
-                const getValidPath = (dbPath) => {
-                    if (!dbPath || typeof dbPath !== 'string' || dbPath.trim() === '') return null;
-                    const resolved = path.join(__dirname, '../', dbPath);
-                    return fs.existsSync(resolved) && fs.lstatSync(resolved).isFile() ? resolved : null;
-                };
-
+                // 🌟 FIX 2: Crash-Proof Image Drawer! Checks if it's an actual File, not a Directory.
                 const safeDrawImage = (imgPath, x, y, options) => {
-                    if (imgPath) {
-                        try { doc.image(imgPath, x, y, options); } catch(e){
+                    if (imgPath && fs.existsSync(imgPath)) {
+                        try { 
+                            if (fs.lstatSync(imgPath).isFile()) {
+                                doc.image(imgPath, x, y, options); 
+                            }
+                        } catch(e){
                             console.error("PDF Image Error:", e.message);
                         }
                     }
                 };
 
-                const localSchoolLogo = getValidPath(settings.logo);
-                const stampPath = getValidPath(settings.electronicStamp);
-                const sigPath = getValidPath(settings.electronicSignature);
+                const localSchoolLogo = settings.logo ? path.join(__dirname, '../', settings.logo) : null;
 
-                // 💧 WATERMARK - Y=480 TO AVOID TABLE COLLISION
-                if (localSchoolLogo) {
+                // 💧 WATERMARK - Wrapped in try/catch and isFile check!
+                if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
                     try {
-                        doc.save();
-                        doc.opacity(0.12);
-                        doc.image(localSchoolLogo, 147, 480, { width: 300 });
-                        doc.restore();
-                    } catch (e) { console.error("Watermark failed"); }
+                        if (fs.lstatSync(localSchoolLogo).isFile()) {
+                            doc.save();
+                            doc.opacity(0.12);
+                            doc.image(localSchoolLogo, 147, 480, { width: 300 });
+                            doc.restore();
+                        }
+                    } catch (e) { console.error("Watermark Crash Prevented"); }
                 }
 
                 // 🏢 HEADER LEFT: SCHOOL INFO
@@ -666,18 +651,12 @@ const createStudent = async (req, res) => {
                 const signY = rowTop + 40; 
                 doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, signY, { width: 195, align: 'center' });
                 
-                // 🌟 FIX 3: Perfectly positioned with red text fallbacks if DB empty
-                if (stampPath) {
-                    safeDrawImage(stampPath, 360, signY + 10, { width: 85 });
-                } else {
-                    doc.font('Helvetica').fontSize(8).fillColor('#dc2626').text('(Stamp non configuré)', 360, signY + 30);
-                }
-
-                if (sigPath) {
-                    safeDrawImage(sigPath, 420, signY + 25, { width: 100 });
-                } else {
-                    doc.font('Helvetica').fontSize(8).fillColor('#dc2626').text('(Signature non configurée)', 420, signY + 30);
-                }
+                // 🌟 FIX 3: Perfectly positioned coordinates so Stamp (360) and Signature (420) sit beautifully next to each other!
+                const stampPath = settings.electronicStamp ? path.join(__dirname, '../', settings.electronicStamp) : null;
+                const sigPath = settings.electronicSignature ? path.join(__dirname, '../', settings.electronicSignature) : null;
+                
+                if (stampPath) safeDrawImage(stampPath, 360, signY + 10, { width: 85 });
+                if (sigPath) safeDrawImage(sigPath, 420, signY + 25, { width: 100 });
 
                 // 📞 BOTTOM FOOTER
                 const footerY = 730; 
