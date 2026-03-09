@@ -8,6 +8,8 @@ const mongoose = require('mongoose');
 const { archiveStudentFolder } = require('../utils/archiveSystem');
 const sendEmail = require('../utils/sendEmail');
 const PDFDocument = require('pdfkit');
+const SaaSSettings = require('../models/SaaSSettings');
+const SchoolSettings = require('../models/Settings');
 
 // 🌟 BULLETPROOF SETTINGS LOADER
 let SettingsModel;
@@ -50,17 +52,28 @@ const getValue = (row, ...candidates) => {
     return "";
 };
 
-// 🌟 THE UPGRADED STUDENT EMAIL (WITH SAAS BRANDING)
-const generateStudentWelcomeEmail = (name, email, password, schoolName) => {
+// 🌟 THE UPGRADED STUDENT EMAIL (DUAL BRANDED)
+const generateStudentWelcomeEmail = (name, email, password, schoolName, schoolLogoUrl, saasName, saasLogoUrl) => {
     return `
-    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
-        <div style="text-align: center; margin-bottom: 20px;">
-            <h1 style="color: #4f46e5; margin: 0; font-size: 28px; font-weight: 900; letter-spacing: -1px;">Tensai <span style="color: #f59e0b;">ERP</span></h1>
-        </div>
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 650px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
         <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #4f46e5;">
-            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 24px; text-align: center;">Welcome to ${schoolName}</h2>
-            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
-            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Your student account has been successfully registered. Below are your official login credentials to access the <strong>Student Portal</strong>:</p>
+            
+            <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 25px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px;">
+                <tr>
+                    <td align="left" valign="middle" width="50%" style="padding-right: 15px;">
+                        ${saasLogoUrl ? `<img src="${saasLogoUrl}" alt="SaaS Logo" style="max-height: 35px; margin-bottom: 5px; display: block;" />` : ''}
+                        <h1 style="color: #64748b; margin: 0; font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px;">${saasName || 'Tensai ERP'}</h1>
+                    </td>
+                    <td align="right" valign="middle" width="50%" style="padding-left: 15px; border-left: 2px solid #f1f5f9;">
+                        ${schoolLogoUrl ? `<img src="${schoolLogoUrl}" alt="School Logo" style="max-height: 45px; margin-bottom: 5px; display: block; margin-left: auto;" />` : ''}
+                        <h2 style="color: #1e1b4b; margin: 0; font-size: 16px; font-weight: bold;">${schoolName}</h2>
+                    </td>
+                </tr>
+            </table>
+
+            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 22px; text-align: center;">Welcome to your Portal</h2>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Your student account has been successfully registered. Below are your official login credentials:</p>
             
             <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; border: 1px solid #e2e8f0; text-align: center;">
                 <p style="margin: 0 0 10px 0; color: #334155; font-size: 16px;"><strong>Email (ID):</strong> <span style="color: #2563eb;">${email}</span></p>
@@ -68,18 +81,15 @@ const generateStudentWelcomeEmail = (name, email, password, schoolName) => {
             </div>
             
             <div style="text-align: center; margin-top: 30px;">
-                <a href="https://tensai-school.com" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 16px; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);">Access Portal Now</a>
+                <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);">Access Portal Now</a>
             </div>
-            
-            <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 30px 0;" />
-            <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 0;">Powered by Tensai School ERP. Please do not reply.</p>
         </div>
     </div>
     `;
 };
 
-// 🌟 THE UPGRADED PARENT EMAIL (WITH SAAS BRANDING & FINANCIAL BILL)
-const generateParentWelcomeEmail = (name, email, password, schoolName, billDetails, studentName) => {
+// 🌟 THE UPGRADED PARENT EMAIL (DUAL BRANDED + BILLING)
+const generateParentWelcomeEmail = (name, email, password, schoolName, billDetails, studentName, schoolLogoUrl, saasName, saasLogoUrl) => {
     const extraFeesHtml = (billDetails.extraFees || []).map(fee => `
         <tr>
             <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">${fee.name}</td>
@@ -91,14 +101,25 @@ const generateParentWelcomeEmail = (name, email, password, schoolName, billDetai
     const balanceColor = balance > 0 ? '#dc2626' : '#16a34a';
 
     return `
-    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
-        <div style="text-align: center; margin-bottom: 20px;">
-            <h1 style="color: #4f46e5; margin: 0; font-size: 28px; font-weight: 900; letter-spacing: -1px;">Tensai <span style="color: #f59e0b;">ERP</span></h1>
-        </div>
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 650px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
         <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #f59e0b;">
-            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 24px; text-align: center;">Welcome to ${schoolName}</h2>
-            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
-            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Your Parent account has been successfully registered for <strong>${studentName}</strong>. Below are your official login credentials:</p>
+            
+            <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 25px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px;">
+                <tr>
+                    <td align="left" valign="middle" width="50%" style="padding-right: 15px;">
+                        ${saasLogoUrl ? `<img src="${saasLogoUrl}" alt="SaaS Logo" style="max-height: 35px; margin-bottom: 5px; display: block;" />` : ''}
+                        <h1 style="color: #64748b; margin: 0; font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px;">${saasName || 'Tensai ERP'}</h1>
+                    </td>
+                    <td align="right" valign="middle" width="50%" style="padding-left: 15px; border-left: 2px solid #f1f5f9;">
+                        ${schoolLogoUrl ? `<img src="${schoolLogoUrl}" alt="School Logo" style="max-height: 45px; margin-bottom: 5px; display: block; margin-left: auto;" />` : ''}
+                        <h2 style="color: #1e1b4b; margin: 0; font-size: 16px; font-weight: bold;">${schoolName}</h2>
+                    </td>
+                </tr>
+            </table>
+
+            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 22px; text-align: center;">Welcome to your Parent Portal</h2>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Your Parent account has been registered for <strong>${studentName}</strong>. Below are your login credentials:</p>
             
             <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; border: 1px solid #e2e8f0; text-align: center;">
                 <p style="margin: 0 0 10px 0; color: #334155; font-size: 16px;"><strong>Email (ID):</strong> <span style="color: #2563eb;">${email}</span></p>
@@ -107,7 +128,7 @@ const generateParentWelcomeEmail = (name, email, password, schoolName, billDetai
 
             <div style="margin-top: 30px; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
                 <div style="background-color: #f8fafc; padding: 15px 20px; border-bottom: 1px solid #e2e8f0;">
-                    <h3 style="margin: 0; color: #334155; font-size: 16px;">Initial Registration Bill</h3>
+                    <h3 style="margin: 0; color: #334155; font-size: 15px;">Initial Registration Bill</h3>
                 </div>
                 <div style="padding: 20px;">
                     <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
@@ -117,27 +138,24 @@ const generateParentWelcomeEmail = (name, email, password, schoolName, billDetai
                         </tr>
                         ${extraFeesHtml}
                         <tr>
-                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; font-size: 16px;">Total Amount</td>
-                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; text-align: right; font-size: 16px;">${billDetails.totalAmount} DA</td>
+                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; font-size: 15px;">Total Amount</td>
+                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; text-align: right; font-size: 15px;">${billDetails.totalAmount} DA</td>
                         </tr>
                         <tr>
                             <td style="padding: 8px 0; font-weight: bold; color: #16a34a;">Amount Paid</td>
                             <td style="padding: 8px 0; font-weight: bold; color: #16a34a; text-align: right;">${billDetails.amountPaid} DA</td>
                         </tr>
                         <tr>
-                            <td style="padding: 8px 0; font-weight: 900; color: ${balanceColor}; font-size: 16px;">Balance Due</td>
-                            <td style="padding: 8px 0; font-weight: 900; color: ${balanceColor}; text-align: right; font-size: 16px;">${balance} DA</td>
+                            <td style="padding: 8px 0; font-weight: 900; color: ${balanceColor}; font-size: 15px;">Balance Due</td>
+                            <td style="padding: 8px 0; font-weight: 900; color: ${balanceColor}; text-align: right; font-size: 15px;">${balance} DA</td>
                         </tr>
                     </table>
                 </div>
             </div>
             
             <div style="text-align: center; margin-top: 30px;">
-                <a href="https://tensai-school.com" style="display: inline-block; background-color: #f59e0b; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 16px; box-shadow: 0 4px 6px rgba(245, 158, 11, 0.2);">Access Parent Portal</a>
+                <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #f59e0b; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(245, 158, 11, 0.2);">Access Parent Portal</a>
             </div>
-            
-            <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 30px 0;" />
-            <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 0;">Powered by Tensai School ERP. Please do not reply.</p>
         </div>
     </div>
     `;
@@ -470,20 +488,22 @@ const createStudent = async (req, res) => {
         await createLog(schoolId, req.user.name, actorRole, 'Register Student', `Enrolled: ${student.name}`);
     }
 
-    // 🌟 EMAIL FIRING LOGIC WITH NEW SCHOOL BRANDED PDF INVOICE
+    // 🌟 EMAIL FIRING LOGIC WITH DUAL-BRANDED EMAILS & PDF INVOICE
     setTimeout(async () => {
-        // 1. Send Parent Email with PDF Invoice (Even if parent exists, they need the bill for this specific new student!)
-        if (req.body.parentEmail && req.body.parentEmail.includes('@')) {
-            const targetParentEmail = req.body.parentEmail.trim();
-            const targetParentName = req.body.parentName || (parentToEmail ? parentToEmail.name : 'Parent');
+        try {
+            // 1. FETCH BOTH SETTINGS EXPLICITLY
+            const saas = await SaaSSettings.findOne({}) || {};
+            const settings = await SchoolSettings.findOne({ schoolId }) || {};
+            
+            const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
+            const saasLogoUrl = getFullUrl(saas.platformLogo);
+            const saasName = saas.platformName || "Tensai ERP";
+            const schoolLogoUrl = getFullUrl(settings.logo);
 
-            try {
-                // Fetch the Director's specific settings for the PDF branding & legal info
-                let settings = null;
-                if (SettingsModel) {
-                    settings = await SettingsModel.findOne({ schoolId });
-                }
-                settings = settings || {};
+            // 2. Send Parent Email with PDF Invoice
+            if (req.body.parentEmail && req.body.parentEmail.includes('@')) {
+                const targetParentEmail = req.body.parentEmail.trim();
+                const targetParentName = req.body.parentName || (parentToEmail ? parentToEmail.name : 'Parent');
 
                 const doc = new PDFDocument({ size: 'A4', margin: 50 });
                 const buffers = [];
@@ -497,7 +517,10 @@ const createStudent = async (req, res) => {
                         parentPassword, 
                         schoolName,
                         paymentObj,
-                        student.name
+                        student.name,
+                        schoolLogoUrl, // 🌟 Dynamic School Logo
+                        saasName,      // 🌟 Dynamic SaaS Name
+                        saasLogoUrl    // 🌟 Dynamic SaaS Logo
                     );
 
                     try { 
@@ -531,7 +554,7 @@ const createStudent = async (req, res) => {
                 // 💧 WATERMARK (School Logo)
                 if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
                     doc.save();
-                    doc.opacity(0.08);
+                    doc.opacity(0.12);
                     doc.image(localSchoolLogo, 147, 380, { width: 300 });
                     doc.restore();
                 }
@@ -598,10 +621,10 @@ const createStudent = async (req, res) => {
                 const balance = paymentObj.totalAmount - paymentObj.amountPaid;
                 
                 drawRow('TOTAL À PAYER', paymentObj.totalAmount, true, '#f8fafc', '#0f172a');
-                drawRow('Montant Versé', paymentObj.amountPaid, true, '#f0fdf4', '#16a34a'); // Green tint for paid
-                drawRow('Reste à Payer (Balance)', balance, true, balance > 0 ? '#fef2f2' : '#ffffff', balance > 0 ? '#dc2626' : '#0f172a'); // Red tint if debt
+                drawRow('Montant Versé', paymentObj.amountPaid, true, '#f0fdf4', '#16a34a'); 
+                drawRow('Reste à Payer (Balance)', balance, true, balance > 0 ? '#fef2f2' : '#ffffff', balance > 0 ? '#dc2626' : '#0f172a'); 
 
-                // ✍️ STAMP & SIGNATURE (Overlapping properly)
+                // ✍️ STAMP & SIGNATURE
                 doc.moveDown(4);
                 const signY = rowTop + 30;
                 doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, signY, { width: 195, align: 'center' });
@@ -626,20 +649,31 @@ const createStudent = async (req, res) => {
                    .text(`BaridiMob (RIP): ${settings.baridiMob?.rip || '-'}`, 250, footerY + 28, { width: 295, align: 'right' });
 
                 doc.end();
-            } catch (pdfErr) {
-                console.error("PDF Creation Failed:", pdfErr);
             }
-        }
-        
-        // 2. Send Student Portal Access Email
-        if (req.body.email && req.body.email.includes('@')) {
-            const studentHtml = generateStudentWelcomeEmail(
-                student.name, 
-                req.body.email.trim(), 
-                studentPassword, 
-                schoolName
-            );
-            try { await sendEmail({ email: req.body.email.trim(), subject: `Welcome to ${schoolName} - Student Portal`, html: studentHtml }); } catch (e) { console.error("Student Email Failed"); }
+            
+            // 3. Send Student Portal Access Email
+            if (req.body.email && req.body.email.includes('@')) {
+                const studentHtml = generateStudentWelcomeEmail(
+                    student.name, 
+                    req.body.email.trim(), 
+                    studentPassword, 
+                    schoolName,
+                    schoolLogoUrl, // 🌟 Dynamic 
+                    saasName,      // 🌟 Dynamic
+                    saasLogoUrl    // 🌟 Dynamic
+                );
+                try { 
+                    await sendEmail({ 
+                        email: req.body.email.trim(), 
+                        subject: `Welcome to ${schoolName} - Student Portal`, 
+                        html: studentHtml 
+                    }); 
+                } catch (e) { 
+                    console.error("Student Email Failed"); 
+                }
+            }
+        } catch (err) {
+            console.error("Email/PDF Process Failed:", err);
         }
     }, 1000);
 
