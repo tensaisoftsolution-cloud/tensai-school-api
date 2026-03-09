@@ -488,27 +488,27 @@ const createStudent = async (req, res) => {
         await createLog(schoolId, req.user.name, actorRole, 'Register Student', `Enrolled: ${student.name}`);
     }
 
-    // 🌟 EMAIL FIRING LOGIC WITH DUAL-BRANDED EMAILS & PDF INVOICE
+  // 🌟 EMAIL FIRING LOGIC WITH DUAL-BRANDED EMAILS & PDF INVOICE
     setTimeout(async () => {
         try {
-            // 1. FETCH EVERYTHING EXPLICITLY TO GUARANTEE THE RIGHT SCHOOL NAME
+            // 1. FETCH BOTH SETTINGS EXPLICITLY TO GUARANTEE THE RIGHT SCHOOL NAME
             const saas = await SaaSSettings.findOne({}) || {};
             const settings = await SchoolSettings.findOne({ schoolId }) || {};
             const directorAccount = await User.findById(schoolId); 
             
-            const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
+            const getFullUrl = (p) => p && p.trim() !== '' ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
             const saasLogoUrl = getFullUrl(saas.platformLogo);
             const saasName = saas.platformName || "Tensai ERP";
             const schoolLogoUrl = getFullUrl(settings.logo);
             
-            // 🌟 GUARANTEED REAL SCHOOL NAME
             const finalSchoolName = settings.schoolName || (directorAccount ? directorAccount.schoolName : "") || "Tensai School";
 
-            // 🌟 FIX 1: Send Student Portal Access Email FIRST so it never fails even if PDF crashes!
-            if (finalEmail && finalEmail.includes('@') && !finalEmail.includes('@school.com')) {
+            // 🌟 FIX 1: Send Student Email FIRST so it never gets blocked by PDF errors!
+            if (req.body.email && req.body.email.includes('@')) {
+                const actualStudentEmail = req.body.email.trim();
                 const studentHtml = generateStudentWelcomeEmail(
                     student.name, 
-                    finalEmail.trim(), 
+                    actualStudentEmail, 
                     studentPassword, 
                     finalSchoolName, 
                     schoolLogoUrl,
@@ -517,7 +517,7 @@ const createStudent = async (req, res) => {
                 );
                 try { 
                     await sendEmail({ 
-                        email: finalEmail.trim(), 
+                        email: actualStudentEmail, 
                         subject: `Welcome to ${finalSchoolName} - Student Portal`, 
                         html: studentHtml 
                     }); 
@@ -567,25 +567,39 @@ const createStudent = async (req, res) => {
                     }
                 });
 
+                // 🌟 FIX 2: THE "EMPTY PATH" CRASH PREVENTER
+                // This ensures we only draw real images and not empty folder paths!
+                const getValidPath = (dbPath) => {
+                    if (!dbPath || typeof dbPath !== 'string' || dbPath.trim() === '') return null;
+                    const resolved = path.join(__dirname, '../', dbPath);
+                    return fs.existsSync(resolved) && fs.lstatSync(resolved).isFile() ? resolved : null;
+                };
+
                 const safeDrawImage = (imgPath, x, y, options) => {
-                    if (imgPath && fs.existsSync(imgPath)) {
+                    if (imgPath) {
                         try { doc.image(imgPath, x, y, options); } catch(e){
                             console.error("PDF Image Error:", e.message);
                         }
                     }
                 };
 
-                const localSchoolLogo = settings.logo ? path.join(__dirname, '../', settings.logo) : null;
+                const localSchoolLogo = getValidPath(settings.logo);
+                const stampPath = getValidPath(settings.electronicStamp);
+                const sigPath = getValidPath(settings.electronicSignature);
 
-                if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
-                    doc.save();
-                    doc.opacity(0.12);
-                    doc.image(localSchoolLogo, 147, 480, { width: 300 });
-                    doc.restore();
+                // 💧 WATERMARK - Y=480 TO AVOID TABLE COLLISION
+                if (localSchoolLogo) {
+                    try {
+                        doc.save();
+                        doc.opacity(0.12);
+                        doc.image(localSchoolLogo, 147, 480, { width: 300 });
+                        doc.restore();
+                    } catch (e) { console.error("Watermark failed"); }
                 }
 
+                // 🏢 HEADER LEFT: SCHOOL INFO
                 let leftY = 50;
-                if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
+                if (localSchoolLogo) {
                     safeDrawImage(localSchoolLogo, 50, leftY, { fit: [100, 45] });
                     leftY += 55;
                 }
@@ -596,6 +610,7 @@ const createStudent = async (req, res) => {
                    .text(`NIS: ${settings.nisNumber || '-'}`, 50, doc.y + 2)
                    .text(`Art: ${settings.articleNumber || '-'}`, 50, doc.y + 2);
 
+                // 👨‍👩‍👦 HEADER RIGHT: PARENT / STUDENT INFO
                 doc.font('Helvetica-Bold').fontSize(10).fillColor(settings.primaryColor || '#ea580c').text('Facturé à:', 250, 50, { align: 'right', width: 295 });
                 doc.font('Helvetica-Bold').fontSize(14).fillColor('#0f172a').text(targetParentName, 250, doc.y + 4, { align: 'right', width: 295 });
                 doc.font('Helvetica').fontSize(10).fillColor('#475569')
@@ -603,16 +618,19 @@ const createStudent = async (req, res) => {
                    .text(`Email: ${targetParentEmail}`, 250, doc.y + 2, { align: 'right', width: 295 })
                    .text(`Classe: ${student.studentClass || student.academicLevel || '-'}`, 250, doc.y + 2, { align: 'right', width: 295 });
 
+                // ➖ SEPARATOR LINE
                 doc.moveDown(2);
                 let lineY = Math.max(doc.y, 175); 
                 doc.moveTo(50, lineY).lineTo(545, lineY).lineWidth(2).strokeColor(settings.primaryColor || '#ea580c').stroke();
                 doc.moveTo(50, lineY + 3).lineTo(545, lineY + 3).lineWidth(0.5).strokeColor('#e2e8f0').stroke();
 
+                // 🧾 INVOICE TITLE
                 doc.font('Helvetica-Bold').fontSize(22).fillColor('#0f172a').text('FACTURE D\'INSCRIPTION', 50, lineY + 25, { align: 'center', letterSpacing: 2 });
                 doc.font('Helvetica').fontSize(10).fillColor('#64748b')
                    .text(`Date: ${new Date().toLocaleDateString('fr-FR')}`, 50, doc.y + 8, { align: 'center' })
                    .text(`N°: INV-${Math.floor(100000 + Math.random() * 900000)}`, 50, doc.y + 3, { align: 'center' });
 
+                // 📊 TABLE HEADER
                 doc.moveDown(3);
                 let tableTop = doc.y;
                 doc.rect(50, tableTop, 495, 35).fillAndStroke('#0f172a', '#0f172a');
@@ -648,12 +666,18 @@ const createStudent = async (req, res) => {
                 const signY = rowTop + 40; 
                 doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, signY, { width: 195, align: 'center' });
                 
-                // 🌟 FIX 2: Moved Stamp left (360) and Signature right (420) so they both fit perfectly!
-                const stampPath = settings.electronicStamp ? path.join(__dirname, '../', settings.electronicStamp) : null;
-                const sigPath = settings.electronicSignature ? path.join(__dirname, '../', settings.electronicSignature) : null;
-                
-                if (stampPath) safeDrawImage(stampPath, 360, signY + 10, { width: 85 });
-                if (sigPath) safeDrawImage(sigPath, 420, signY + 25, { width: 100 });
+                // 🌟 FIX 3: Perfectly positioned with red text fallbacks if DB empty
+                if (stampPath) {
+                    safeDrawImage(stampPath, 360, signY + 10, { width: 85 });
+                } else {
+                    doc.font('Helvetica').fontSize(8).fillColor('#dc2626').text('(Stamp non configuré)', 360, signY + 30);
+                }
+
+                if (sigPath) {
+                    safeDrawImage(sigPath, 420, signY + 25, { width: 100 });
+                } else {
+                    doc.font('Helvetica').fontSize(8).fillColor('#dc2626').text('(Signature non configurée)', 420, signY + 30);
+                }
 
                 // 📞 BOTTOM FOOTER
                 const footerY = 730; 
