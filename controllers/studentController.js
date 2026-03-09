@@ -53,7 +53,7 @@ const getValue = (row, ...candidates) => {
 };
 
 // 🌟 THE UPGRADED STUDENT EMAIL (DUAL BRANDED)
-const generateStudentWelcomeEmail = (name, email, password, schoolName, schoolLogoUrl, saasName, saasLogoUrl) => {
+const generateStudentWelcomeEmail = (name, email, password, finalSchoolName, schoolLogoUrl, saasName, saasLogoUrl) => {
     return `
     <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 650px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
         <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #4f46e5;">
@@ -66,12 +66,12 @@ const generateStudentWelcomeEmail = (name, email, password, schoolName, schoolLo
                     </td>
                     <td align="right" valign="middle" width="50%" style="padding-left: 15px; border-left: 2px solid #f1f5f9;">
                         ${schoolLogoUrl ? `<img src="${schoolLogoUrl}" alt="School Logo" style="max-height: 45px; margin-bottom: 5px; display: block; margin-left: auto;" />` : ''}
-                        <h2 style="color: #1e1b4b; margin: 0; font-size: 16px; font-weight: bold;">${schoolName}</h2>
+                        <h2 style="color: #1e1b4b; margin: 0; font-size: 16px; font-weight: bold; text-align: right;">${finalSchoolName}</h2>
                     </td>
                 </tr>
             </table>
 
-            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 22px; text-align: center;">Welcome to your Portal</h2>
+            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 22px; text-align: center;">Welcome to ${finalSchoolName}</h2>
             <p style="color: #475569; font-size: 15px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
             <p style="color: #475569; font-size: 15px; line-height: 1.6;">Your student account has been successfully registered. Below are your official login credentials:</p>
             
@@ -89,7 +89,7 @@ const generateStudentWelcomeEmail = (name, email, password, schoolName, schoolLo
 };
 
 // 🌟 THE UPGRADED PARENT EMAIL (DUAL BRANDED + BILLING)
-const generateParentWelcomeEmail = (name, email, password, schoolName, billDetails, studentName, schoolLogoUrl, saasName, saasLogoUrl) => {
+const generateParentWelcomeEmail = (name, email, password, finalSchoolName, billDetails, studentName, schoolLogoUrl, saasName, saasLogoUrl) => {
     const extraFeesHtml = (billDetails.extraFees || []).map(fee => `
         <tr>
             <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">${fee.name}</td>
@@ -112,12 +112,12 @@ const generateParentWelcomeEmail = (name, email, password, schoolName, billDetai
                     </td>
                     <td align="right" valign="middle" width="50%" style="padding-left: 15px; border-left: 2px solid #f1f5f9;">
                         ${schoolLogoUrl ? `<img src="${schoolLogoUrl}" alt="School Logo" style="max-height: 45px; margin-bottom: 5px; display: block; margin-left: auto;" />` : ''}
-                        <h2 style="color: #1e1b4b; margin: 0; font-size: 16px; font-weight: bold;">${schoolName}</h2>
+                        <h2 style="color: #1e1b4b; margin: 0; font-size: 16px; font-weight: bold; text-align: right;">${finalSchoolName}</h2>
                     </td>
                 </tr>
             </table>
 
-            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 22px; text-align: center;">Welcome to your Parent Portal</h2>
+            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 22px; text-align: center;">Welcome to ${finalSchoolName}</h2>
             <p style="color: #475569; font-size: 15px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
             <p style="color: #475569; font-size: 15px; line-height: 1.6;">Your Parent account has been registered for <strong>${studentName}</strong>. Below are your login credentials:</p>
             
@@ -499,6 +499,9 @@ const createStudent = async (req, res) => {
             const saasLogoUrl = getFullUrl(saas.platformLogo);
             const saasName = saas.platformName || "Tensai ERP";
             const schoolLogoUrl = getFullUrl(settings.logo);
+            
+            // 🌟 FIX 1: Prioritize the explicit School Name from Director Settings
+            const displaySchoolName = settings.schoolName || schoolName || "Tensai School";
 
             // 2. Send Parent Email with PDF Invoice
             if (req.body.parentEmail && req.body.parentEmail.includes('@')) {
@@ -515,18 +518,18 @@ const createStudent = async (req, res) => {
                         targetParentName, 
                         targetParentEmail, 
                         parentPassword, 
-                        schoolName,
+                        displaySchoolName, // 🌟 Now uses correct school name
                         paymentObj,
                         student.name,
-                        schoolLogoUrl, // 🌟 Dynamic School Logo
-                        saasName,      // 🌟 Dynamic SaaS Name
-                        saasLogoUrl    // 🌟 Dynamic SaaS Logo
+                        schoolLogoUrl,
+                        saasName,     
+                        saasLogoUrl   
                     );
 
                     try { 
                         await sendEmail({ 
                             email: targetParentEmail, 
-                            subject: `Facture d'Inscription / Registration Invoice - ${schoolName}`, 
+                            subject: `Facture d'Inscription / Registration Invoice - ${displaySchoolName}`, 
                             html: parentHtml,
                             attachments: [{
                                 filename: `Facture_${student.name.replace(/\s+/g, '_')}.pdf`,
@@ -545,17 +548,19 @@ const createStudent = async (req, res) => {
                 // =========================================================
                 const safeDrawImage = (imgPath, x, y, options) => {
                     if (imgPath && fs.existsSync(imgPath)) {
-                        try { doc.image(imgPath, x, y, options); } catch(e){}
+                        try { doc.image(imgPath, x, y, options); } catch(e){
+                            console.error("PDF Image Error:", e.message);
+                        }
                     }
                 };
 
                 const localSchoolLogo = settings.logo ? path.join(__dirname, '../', settings.logo) : null;
 
-                // 💧 WATERMARK (School Logo)
+                // 💧 WATERMARK - 🌟 FIX 3: Moved down to Y=480 to avoid table collision!
                 if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
                     doc.save();
                     doc.opacity(0.12);
-                    doc.image(localSchoolLogo, 147, 380, { width: 300 });
+                    doc.image(localSchoolLogo, 147, 480, { width: 300 });
                     doc.restore();
                 }
 
@@ -565,7 +570,7 @@ const createStudent = async (req, res) => {
                     safeDrawImage(localSchoolLogo, 50, leftY, { fit: [100, 45] });
                     leftY += 55;
                 }
-                doc.font('Helvetica-Bold').fontSize(16).fillColor('#0f172a').text(schoolName, 50, leftY);
+                doc.font('Helvetica-Bold').fontSize(16).fillColor('#0f172a').text(displaySchoolName, 50, leftY);
                 doc.font('Helvetica').fontSize(9).fillColor('#475569')
                    .text(`RC: ${settings.registerCommerceNumber || '-'}`, 50, doc.y + 4)
                    .text(`NIF: ${settings.nifNumber || '-'}`, 50, doc.y + 2)
@@ -600,7 +605,7 @@ const createStudent = async (req, res) => {
                 doc.text('Description', 65, tableTop + 12);
                 doc.text('Montant (DA)', 400, tableTop + 12, { width: 130, align: 'right' });
 
-                // 📊 TABLE ROWS (Dynamic Loop for Extra Fees)
+                // 📊 TABLE ROWS
                 let rowTop = tableTop + 35;
                 const drawRow = (desc, amount, isBold = false, bgColor = '#ffffff', textColor = '#334155') => {
                     doc.rect(50, rowTop, 495, 35).fillAndStroke(bgColor, '#e2e8f0');
@@ -626,9 +631,10 @@ const createStudent = async (req, res) => {
 
                 // ✍️ STAMP & SIGNATURE
                 doc.moveDown(4);
-                const signY = rowTop + 30;
+                const signY = rowTop + 40; // 🌟 Pushed down slightly to give breathing room
                 doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, signY, { width: 195, align: 'center' });
                 
+                // 🌟 FIX 2: Correct paths for stamp & signature
                 const stampPath = settings.electronicStamp ? path.join(__dirname, '../', settings.electronicStamp) : null;
                 const sigPath = settings.electronicSignature ? path.join(__dirname, '../', settings.electronicSignature) : null;
                 
@@ -640,13 +646,16 @@ const createStudent = async (req, res) => {
                 doc.moveTo(50, footerY - 15).lineTo(545, footerY - 15).lineWidth(1).strokeColor('#e2e8f0').stroke();
                 
                 doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Contact & Support', 50, footerY);
+                // 🌟 FIX 4: Only use the School's Support Email (No Secretary fallback)
                 doc.font('Helvetica').fillColor('#475569')
-                   .text(`Email: ${settings.supportEmail || req.user.email || '-'}`, 50, footerY + 15);
+                   .text(`Email: ${settings.supportEmail || '-'}`, 50, footerY + 15);
 
+                // 🌟 FIX 5: Added Bank Account & BaridiMob correctly
                 doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Coordonnées Bancaires', 250, footerY, { width: 295, align: 'right' });
                 doc.font('Helvetica').fillColor('#475569')
-                   .text(`Compte CCP: ${settings.baridiMob?.ccp || '-'}`, 250, footerY + 15, { width: 295, align: 'right' })
-                   .text(`BaridiMob (RIP): ${settings.baridiMob?.rip || '-'}`, 250, footerY + 28, { width: 295, align: 'right' });
+                   .text(`Banque (RIB): ${settings.bankAccount || '-'}`, 250, footerY + 15, { width: 295, align: 'right' })
+                   .text(`Compte CCP: ${settings.baridiMob?.ccp || '-'}`, 250, footerY + 28, { width: 295, align: 'right' })
+                   .text(`BaridiMob (RIP): ${settings.baridiMob?.rip || '-'}`, 250, footerY + 41, { width: 295, align: 'right' });
 
                 doc.end();
             }
@@ -657,15 +666,15 @@ const createStudent = async (req, res) => {
                     student.name, 
                     req.body.email.trim(), 
                     studentPassword, 
-                    schoolName,
-                    schoolLogoUrl, // 🌟 Dynamic 
-                    saasName,      // 🌟 Dynamic
-                    saasLogoUrl    // 🌟 Dynamic
+                    displaySchoolName, // 🌟 Now uses correct school name
+                    schoolLogoUrl,
+                    saasName,
+                    saasLogoUrl
                 );
                 try { 
                     await sendEmail({ 
                         email: req.body.email.trim(), 
-                        subject: `Welcome to ${schoolName} - Student Portal`, 
+                        subject: `Welcome to ${displaySchoolName} - Student Portal`, 
                         html: studentHtml 
                     }); 
                 } catch (e) { 
