@@ -279,7 +279,7 @@ const getAllClasses = async (req, res) => {
     try {
         const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
         const settings = await SecretarySettings.findOne({ schoolId });
-        const classes = settings?.educationLevels.flatMap(l => l.divisions.flatMap(d => d.classes)) || [];
+        const classes = settings?.educationLevels.flatMap(l => l.divisions.flatMap(d => (d.years ? d.years.flatMap(y => y.classes) : d.classes) || [])) || [];
         res.json(classes);
     } catch (error) { res.status(500).json({ message: "Error fetching classes" }); }
 };
