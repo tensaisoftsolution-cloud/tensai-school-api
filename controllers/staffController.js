@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const Settings = require('../models/Settings'); // 🌟 IMPORTED SETTINGS FOR THE EMAIL LOGO
 const { createLog } = require('./logController'); 
 const fs = require('fs');
 const path = require('path');
@@ -10,11 +11,21 @@ const SYSTEM_ROLES = [
   "worker", "driver", "guard", "librarian"
 ];
 
-const generateWelcomeEmail = (name, role, email, password, schoolName) => {
+const generateWelcomeEmail = (name, role, email, password, schoolName, schoolLogoUrl) => {
     return `
     <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
+        
+        <div style="text-align: center; margin-bottom: 20px;">
+            <h1 style="color: #4f46e5; margin: 0; font-size: 28px; font-weight: 900; letter-spacing: -1px;">TENSAI <span style="color: #f59e0b;">ERP</span></h1>
+        </div>
+
         <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #4f46e5;">
-            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 24px; text-align: center;">Welcome to ${schoolName}</h2>
+            
+            <div style="text-align: center; margin-bottom: 20px;">
+                ${schoolLogoUrl ? `<img src="${schoolLogoUrl}" alt="${schoolName}" style="height: 65px; object-fit: contain; margin-bottom: 15px;" />` : ''}
+                <h2 style="color: #1e1b4b; margin-top: 0; font-size: 24px;">Welcome to ${schoolName}</h2>
+            </div>
+
             <p style="color: #475569; font-size: 16px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
             <p style="color: #475569; font-size: 16px; line-height: 1.6;">Your account has been successfully registered in our system. Below are your official login credentials to access the <strong>Staff Portal</strong> as a <strong>${role}</strong>:</p>
             
@@ -124,7 +135,8 @@ const getStaffList = async (req, res) => {
 const createStaff = async (req, res) => {
   let { 
     name, nameAr, email, phone, role, password, permissions, 
-    joinedDate, certificate, teachingAssignments, teachingPhases, isClubManager
+    joinedDate, certificate, teachingAssignments, teachingPhases, isClubManager,
+    birthDate, wilayaOfBirth, communeOfBirth // 🌟 ADDED MISSING DATA RECEIVERS
   } = req.body; 
 
   try {
@@ -179,15 +191,27 @@ const createStaff = async (req, res) => {
       joinedDate: joinedDate || Date.now(), certificate, certificateFile, photo, idDoc,
       isClubManager: isClubManager === 'true' || isClubManager === true,
       teachingAssignments: finalAssignments, teachingPhases: finalPhases, 
-      teachingSubjects: legacySubjects, teachingClasses: legacyClasses
+      teachingSubjects: legacySubjects, teachingClasses: legacyClasses,
+      birthDate: birthDate || null, // 🌟 ADDED
+      wilayaOfBirth: wilayaOfBirth || "", // 🌟 ADDED
+      communeOfBirth: communeOfBirth || "" // 🌟 ADDED
     });
 
     if (user) {
       await createLog(schoolId, req.user.name, req.user.role === 'director' ? 'Director' : 'Secretary', 'Create Staff', `Added new ${jobTitle}: ${name}`);
       
+      // 🌟 THE NEW EMAIL SENDER WITH SAAS & SCHOOL LOGOS
       if (email && email.includes('@')) {
           setTimeout(async () => {
-              const staffHtml = generateWelcomeEmail(name, jobTitle || role, email, password, schoolName);
+              let schoolLogoUrl = "";
+              try {
+                  const schoolSettings = await Settings.findOne({ schoolId: schoolId });
+                  if (schoolSettings && schoolSettings.logo) {
+                      schoolLogoUrl = `https://type-tensai-school-api-staging.onrender.com/api/${schoolSettings.logo.replace(/\\/g, '/').replace(/^\/+/, '')}`;
+                  }
+              } catch(e) {}
+              
+              const staffHtml = generateWelcomeEmail(name, jobTitle || role, email, password, schoolName, schoolLogoUrl);
               try { 
                   await sendEmail({ email: email, subject: `Welcome to ${schoolName} - Staff Portal`, html: staffHtml }); 
               } catch (e) { console.error("Staff Email Failed:", e); }
@@ -203,21 +227,20 @@ const createStaff = async (req, res) => {
 const deleteStaff = async (req, res) => {
   try {
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
-    // 🌟 THE FIX: Prevent Self-Deletion
+    
     if (req.params.id === req.user._id.toString()) {
         return res.status(403).json({ message: "Action Denied: You cannot delete your own account!" });
     }
     const user = await User.findOne({ _id: req.params.id, schoolId: schoolId });
 
     if (user) {
-      // 🌟 THE ULTIMATE GASPIAGE FIX: NUKE THE ENTIRE STAFF FOLDER UPON DELETION
+      
       const existingFiles = [user.photo, user.certificateFile, user.idDoc];
       let actualDirToDelete = null;
 
       for (const fileUrl of existingFiles) {
           if (fileUrl && typeof fileUrl === 'string') {
               const parts = fileUrl.replace(/\\/g, '/').split('/');
-              // Path is usually: uploads / schoolId / FolderName / filename.ext
               if (parts.length >= 3 && parts[0] === 'uploads') {
                   actualDirToDelete = path.join(__dirname, '../uploads', parts[1], parts[2]); 
                   break;
@@ -294,7 +317,10 @@ const updateStaff = async (req, res) => {
     const updateData = {
       name: req.body.name, nameAr: req.body.nameAr, email: req.body.email, phone: req.body.phone,
       role: finalRole, jobTitle: jobTitle, permissions: req.body.permissions, joinedDate: req.body.joinedDate, certificate: req.body.certificate,
-      teachingAssignments: finalAssignments, teachingPhases: finalPhases, teachingSubjects: legacySubjects, teachingClasses: legacyClasses
+      teachingAssignments: finalAssignments, teachingPhases: finalPhases, teachingSubjects: legacySubjects, teachingClasses: legacyClasses,
+      birthDate: req.body.birthDate, // 🌟 ADDED
+      wilayaOfBirth: req.body.wilayaOfBirth, // 🌟 ADDED
+      communeOfBirth: req.body.communeOfBirth // 🌟 ADDED
     };
 
     if (req.body.isClubManager !== undefined) {
@@ -348,7 +374,7 @@ const updateStaff = async (req, res) => {
 
     const hasFiles = Array.isArray(incomingFiles) ? incomingFiles.length > 0 : (incomingFiles && Object.keys(incomingFiles).length > 0);
     if (hasFiles) {
-        // 🌟 THE GASPIAGE FIX: DELETE OLD FILES IF NEW ONES ARE UPLOADED
+        
         let fileArray = [];
         if (Array.isArray(incomingFiles)) {
             fileArray = incomingFiles;
