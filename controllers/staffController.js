@@ -1,5 +1,5 @@
 const User = require('../models/User');
-const Settings = require('../models/Settings'); // 🌟 IMPORTED SETTINGS FOR THE EMAIL LOGO
+const Settings = require('../models/Settings'); // 🌟 ADDED SETTINGS FOR EMAIL LOGO
 const { createLog } = require('./logController'); 
 const fs = require('fs');
 const path = require('path');
@@ -11,6 +11,7 @@ const SYSTEM_ROLES = [
   "worker", "driver", "guard", "librarian"
 ];
 
+// 🌟 THE NEW BEAUTIFUL EMAIL TEMPLATE (SaaS Logo + School Logo)
 const generateWelcomeEmail = (name, role, email, password, schoolName, schoolLogoUrl) => {
     return `
     <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
@@ -25,15 +26,16 @@ const generateWelcomeEmail = (name, role, email, password, schoolName, schoolLog
                 ${schoolLogoUrl ? `<img src="${schoolLogoUrl}" alt="${schoolName}" style="height: 65px; object-fit: contain; margin-bottom: 15px;" />` : ''}
                 <h2 style="color: #1e1b4b; margin-top: 0; font-size: 24px;">Welcome to ${schoolName}</h2>
             </div>
-
-            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
-            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Your account has been successfully registered in our system. Below are your official login credentials to access the <strong>Staff Portal</strong> as a <strong>${role}</strong>:</p>
             
-            <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; border: 1px solid #e2e8f0; text-align: center;">
-                <p style="margin: 0 0 10px 0; color: #334155; font-size: 16px;"><strong>Email (ID):</strong> <span style="color: #2563eb;">${email}</span></p>
-                <p style="margin: 0; color: #334155; font-size: 16px;"><strong>Password:</strong> <span style="font-family: monospace; background: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 1px;">${password}</span></p>
+            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
+            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Your account has been successfully created. You have been assigned the role of <strong style="text-transform: capitalize;">${role.replace('_', ' ')}</strong>.</p>
+            
+            <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 30px 0; border: 1px solid #e2e8f0; text-align: center;">
+                <p style="margin: 0 0 10px 0; color: #334155; font-size: 13px; text-transform: uppercase; font-weight: bold; letter-spacing: 1px;">Your Login Credentials</p>
+                <p style="margin: 0 0 10px 0; color: #0f172a; font-size: 16px;"><strong>Email:</strong> ${email}</p>
+                <p style="margin: 0; color: #0f172a; font-size: 16px;"><strong>Password:</strong> <span style="font-family: monospace; background: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 1px;">${password}</span></p>
             </div>
-
+            
             <div style="background-color: #fffbeb; border-left: 4px solid #f59e0b; padding: 15px; margin-bottom: 25px;">
                 <p style="margin: 0; color: #92400e; font-size: 14px;">⚠️ <strong>Security Notice:</strong> Please change your password immediately upon your first login for account safety.</p>
             </div>
@@ -42,83 +44,54 @@ const generateWelcomeEmail = (name, role, email, password, schoolName, schoolLog
                 <a href="https://tensai-school.com" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 16px; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);">Access Portal Now</a>
             </div>
             
-            <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 30px 0;" />
-            <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 0;">This is an automated message from Tensai School ERP. Please do not reply.</p>
+            <div style="margin-top: 40px; border-top: 1px solid #e2e8f0; padding-top: 20px; text-align: center;">
+                <p style="color: #94a3b8; font-size: 12px; margin: 0;">Powered by Tensai School ERP</p>
+            </div>
         </div>
     </div>
     `;
 };
 
 // =========================================================================
-// 🌟 SMART FOLDER & FILE RENAMER FOR STAFF (SCOPED BY SCHOOL ID)
+// 🌟 SMART FOLDER & FILE RENAMER FOR STAFF
 // =========================================================================
-const fixStaffFolderAndPaths = (schoolId, staffName, role, files, existingDirName = null) => {
-    const safeName = staffName.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
-    const safeRole = (role || 'worker').trim().toLowerCase().replace(/\s+/g, '_');
-    const schoolFolder = String(schoolId);
-    
-    let correctDirName;
-    if (existingDirName) {
-        correctDirName = existingDirName;
-    } else {
-        correctDirName = `${safeName}_(${safeRole})`;
-    }
-    
-    const correctDirPath = path.join(__dirname, '../uploads', schoolFolder, correctDirName);
-    const paths = {};
+const fixStaffFolderAndPaths = (schoolIdStr, staffName, role, files, newDirName = null) => {
+    let updates = {};
+    const safeName = String(staffName || 'Staff').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
+    const safeRole = String(role || 'worker').trim().toLowerCase().replace(/\s+/g, '_');
+    const folderName = newDirName || `${safeName}_(${safeRole})`;
+    const targetDir = path.join(__dirname, '../uploads', schoolIdStr, folderName);
 
-    if (!fs.existsSync(correctDirPath)) {
-        fs.mkdirSync(correctDirPath, { recursive: true });
+    if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
     }
 
-    let fileArray = [];
-    if (Array.isArray(files)) {
-        fileArray = files;
-    } else if (files && typeof files === 'object') {
-        Object.values(files).forEach(arr => {
-            if (Array.isArray(arr)) fileArray = fileArray.concat(arr);
-        });
-    }
+    const fieldMap = {
+        'photo': 'photo',
+        'idDoc': 'idDoc',
+        'certificateFile': 'certificateFile'
+    };
 
-    if (fileArray.length > 0) {
-        fileArray.forEach(file => {
-            const oldPath = file.path; 
-            const fieldName = file.fieldname || 'file';
-            
-            const originalExt = path.extname(file.originalname || oldPath) || '.jpg';
-            const specificFileName = `${safeName}_${safeRole}_${fieldName}${originalExt}`;
-            const newPath = path.join(correctDirPath, specificFileName);
-
-            if (fs.existsSync(oldPath)) {
-                if (oldPath !== newPath) {
-                    if (fs.existsSync(newPath)) fs.unlinkSync(newPath); 
-                    fs.renameSync(oldPath, newPath);
-                }
-                paths[fieldName] = `uploads/${schoolFolder}/${correctDirName}/${specificFileName}`;
-            }
-        });
-
+    files.forEach(file => {
+        const ext = path.extname(file.originalname);
+        const fieldName = fieldMap[file.fieldname] || file.fieldname; 
+        const newFileName = `${fieldName}${ext}`;
+        const newPath = path.join(targetDir, newFileName);
+        
         try {
-            const firstFile = fileArray[0];
-            const originalDir = path.resolve(path.dirname(firstFile.path)); 
-            const baseUploadsDir = path.resolve(path.join(__dirname, '../uploads'));
-            const resolvedCorrectDir = path.resolve(correctDirPath);
-
-            if (originalDir !== resolvedCorrectDir && originalDir !== baseUploadsDir && originalDir.startsWith(baseUploadsDir)) {
-                if (fs.rmSync) {
-                    fs.rmSync(originalDir, { recursive: true, force: true });
-                } else if (fs.rmdirSync) {
-                    fs.rmdirSync(originalDir, { recursive: true });
-                }
-            }
-        } catch (e) { 
-            console.error("⚠️ Ghost Folder Cleanup Blocked:", e); 
+            fs.renameSync(file.path, newPath);
+            updates[fieldName] = `uploads/${schoolIdStr}/${folderName}/${newFileName}`;
+        } catch (e) {
+            console.error(`Failed to move ${file.path} to ${newPath}`, e);
         }
-    }
+    });
 
-    return paths;
+    return updates;
 };
 
+// @desc    Get all staff for the school
+// @route   GET /api/staff
+// @access  Private (Director/Secretary)
 const getStaffList = async (req, res) => {
   try {
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
@@ -132,11 +105,14 @@ const getStaffList = async (req, res) => {
   }
 };
 
+// @desc    Add a new staff member
+// @route   POST /api/staff
+// @access  Private (Director/Secretary)
 const createStaff = async (req, res) => {
   let { 
     name, nameAr, email, phone, role, password, permissions, 
     joinedDate, certificate, teachingAssignments, teachingPhases, isClubManager,
-    birthDate, wilayaOfBirth, communeOfBirth // 🌟 ADDED MISSING DATA RECEIVERS
+    birthDate, wilayaOfBirth, communeOfBirth
   } = req.body; 
 
   try {
@@ -192,16 +168,16 @@ const createStaff = async (req, res) => {
       isClubManager: isClubManager === 'true' || isClubManager === true,
       teachingAssignments: finalAssignments, teachingPhases: finalPhases, 
       teachingSubjects: legacySubjects, teachingClasses: legacyClasses,
-      birthDate: birthDate || null, // 🌟 ADDED
-      wilayaOfBirth: wilayaOfBirth || "", // 🌟 ADDED
-      communeOfBirth: communeOfBirth || "" // 🌟 ADDED
+      birthDate: birthDate || null,
+      wilayaOfBirth: wilayaOfBirth || "",
+      communeOfBirth: communeOfBirth || ""
     });
 
     if (user) {
       await createLog(schoolId, req.user.name, req.user.role === 'director' ? 'Director' : 'Secretary', 'Create Staff', `Added new ${jobTitle}: ${name}`);
       
-      // 🌟 THE NEW EMAIL SENDER WITH SAAS & SCHOOL LOGOS
-      if (email && email.includes('@')) {
+      // 🌟 THE EMAIL TRIGGER (Runs only for accounts with credentials)
+      if (email && password && ["director", "co_director", "secretary", "accountant", "stock_manager", "teacher"].includes(role.toLowerCase())) {
           setTimeout(async () => {
               let schoolLogoUrl = "";
               try {
@@ -224,6 +200,9 @@ const createStaff = async (req, res) => {
   }
 };
 
+// @desc    Delete a staff member
+// @route   DELETE /api/staff/:id
+// @access  Private
 const deleteStaff = async (req, res) => {
   try {
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
@@ -234,7 +213,6 @@ const deleteStaff = async (req, res) => {
     const user = await User.findOne({ _id: req.params.id, schoolId: schoolId });
 
     if (user) {
-      
       const existingFiles = [user.photo, user.certificateFile, user.idDoc];
       let actualDirToDelete = null;
 
@@ -271,6 +249,9 @@ const deleteStaff = async (req, res) => {
   }
 };
 
+// @desc    Update staff profile
+// @route   PUT /api/staff/:id
+// @access  Private
 const updateStaff = async (req, res) => {
   try {
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
@@ -279,7 +260,9 @@ const updateStaff = async (req, res) => {
     if (req.body.password && req.body.password.trim() !== "") {
         const user = await User.findOne({ _id: req.params.id, schoolId: schoolId });
         if (!user) return res.status(404).json({ message: 'Staff not found' });
-        user.password = req.body.password; 
+        const bcrypt = require('bcryptjs');
+        const salt = await bcrypt.genSalt(10);
+        user.password = await bcrypt.hash(req.body.password, salt);
         await user.save();
     }
 
@@ -318,9 +301,9 @@ const updateStaff = async (req, res) => {
       name: req.body.name, nameAr: req.body.nameAr, email: req.body.email, phone: req.body.phone,
       role: finalRole, jobTitle: jobTitle, permissions: req.body.permissions, joinedDate: req.body.joinedDate, certificate: req.body.certificate,
       teachingAssignments: finalAssignments, teachingPhases: finalPhases, teachingSubjects: legacySubjects, teachingClasses: legacyClasses,
-      birthDate: req.body.birthDate, // 🌟 ADDED
-      wilayaOfBirth: req.body.wilayaOfBirth, // 🌟 ADDED
-      communeOfBirth: req.body.communeOfBirth // 🌟 ADDED
+      birthDate: req.body.birthDate,
+      wilayaOfBirth: req.body.wilayaOfBirth,
+      communeOfBirth: req.body.communeOfBirth
     };
 
     if (req.body.isClubManager !== undefined) {
@@ -331,8 +314,9 @@ const updateStaff = async (req, res) => {
     const existingFiles = [existingUser.photo, existingUser.certificateFile, existingUser.idDoc];
     
     for (const fileUrl of existingFiles) {
-        if (fileUrl && typeof fileUrl === 'string') {
-            const parts = fileUrl.replace(/\\/g, '/').split('/');
+        let strUrl = Array.isArray(fileUrl) ? fileUrl[0] : fileUrl;
+        if (strUrl && typeof strUrl === 'string') {
+            const parts = strUrl.replace(/\\/g, '/').split('/');
             if (parts.length >= 2) {
                 actualOldDirName = parts[parts.length - 2]; 
                 break;
@@ -340,15 +324,15 @@ const updateStaff = async (req, res) => {
         }
     }
 
-    const oldSafeName = existingUser.name.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
-    const oldSafeRole = (existingUser.role || 'worker').trim().toLowerCase().replace(/\s+/g, '_');
+    const oldSafeName = String(existingUser.name || '').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
+    const oldSafeRole = String(existingUser.role || 'worker').trim().toLowerCase().replace(/\s+/g, '_');
     const expectedOldDirName = `${oldSafeName}_(${oldSafeRole})`;
     const finalOldDirName = actualOldDirName || expectedOldDirName;
     
     const oldDirPath = path.join(__dirname, '../uploads', schoolIdStr, finalOldDirName);
 
-    const targetName = req.body.name || existingUser.name;
-    const targetRole = finalRole || existingUser.role;
+    const targetName = String(req.body.name || existingUser.name || '');
+    const targetRole = String(finalRole || existingUser.role || '');
     const newSafeName = targetName.trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
     const newSafeRole = targetRole.trim().toLowerCase().replace(/\s+/g, '_');
     const newDirName = `${newSafeName}_(${newSafeRole})`;
@@ -362,7 +346,17 @@ const updateStaff = async (req, res) => {
         if (!fs.existsSync(newDirPath)) {
             try {
                 fs.renameSync(oldDirPath, newDirPath);
-                const rewritePath = (p) => p ? p.replace(`/${finalOldDirName}/`, `/${newDirName}/`) : null;
+                
+                // 🌟 100% BULLETPROOF STRING REPLACER
+                const rewritePath = (p) => {
+                    if (!p) return null;
+                    let strPath = Array.isArray(p) ? p[0] : p;
+                    if (typeof strPath === 'string') {
+                        return strPath.replace(`/${finalOldDirName}/`, `/${newDirName}/`);
+                    }
+                    return null;
+                };
+                
                 updateData.photo = rewritePath(existingUser.photo);
                 updateData.certificateFile = rewritePath(existingUser.certificateFile);
                 updateData.idDoc = rewritePath(existingUser.idDoc);
@@ -374,7 +368,6 @@ const updateStaff = async (req, res) => {
 
     const hasFiles = Array.isArray(incomingFiles) ? incomingFiles.length > 0 : (incomingFiles && Object.keys(incomingFiles).length > 0);
     if (hasFiles) {
-        
         let fileArray = [];
         if (Array.isArray(incomingFiles)) {
             fileArray = incomingFiles;
@@ -386,14 +379,15 @@ const updateStaff = async (req, res) => {
 
         fileArray.forEach(file => {
             const fieldName = file.fieldname || 'certificateFile'; 
-            if (existingUser[fieldName] && typeof existingUser[fieldName] === 'string') {
-                const oldFileFullPath = path.join(__dirname, '../', existingUser[fieldName]);
+            let oldFieldVal = existingUser[fieldName];
+            let strOldVal = Array.isArray(oldFieldVal) ? oldFieldVal[0] : oldFieldVal;
+            
+            if (strOldVal && typeof strOldVal === 'string') {
+                const oldFileFullPath = path.join(__dirname, '../', strOldVal);
                 if (fs.existsSync(oldFileFullPath)) {
                     try {
                         fs.unlinkSync(oldFileFullPath);
-                    } catch (e) {
-                        console.error(`Could not delete old file to save space: ${oldFileFullPath}`, e);
-                    }
+                    } catch (e) {}
                 }
             }
         });
