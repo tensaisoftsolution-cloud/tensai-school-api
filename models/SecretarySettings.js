@@ -15,6 +15,7 @@ const divisionSchema = new mongoose.Schema({
 
 const levelSchema = new mongoose.Schema({
   name: { type: String, required: true }, 
+  fee: { type: Number, default: 0 }, // 🌟 NEW: Phase-Level Annual Fee added here!
   divisions: { type: [divisionSchema], default: [] }
 });
 
