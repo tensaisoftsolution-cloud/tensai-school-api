@@ -129,7 +129,9 @@ const updateStaffContracts = async (req, res) => {
                     allowance: Number(contract.allowance) || 0,
                     monthlyIncentive: Number(contract.monthlyIncentive) || 0, 
                     deductionRate: Number(contract.deductionRate) || 0,
-                    replacementRate: Number(contract.replacementRate) || 0
+                    replacementRate: Number(contract.replacementRate) || 0,
+                    ssNumber: contract.ssNumber || "", // 🌟 NEW
+                    irg: Number(contract.irg) || 0
                 }
             );
         }

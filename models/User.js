@@ -164,7 +164,9 @@ const userSchema = mongoose.Schema(
     monthlyIncentive: { type: Number, default: 0 },
     deductionRate: { type: Number, default: 0 },   // Penalty per unexcused absence
     replacementRate: { type: Number, default: 0 }, // Bonus per replaced class
-  
+    ssNumber: { type: String, default: "" },       // 🌟 NEW: Social Security Number
+    irg: { type: Number, default: 0 },
+    
     // 🌟 NEW: SECURITY & VERIFICATION
     emailChangeOtp: { type: String },
     emailChangeOtpExpires: { type: Date },
