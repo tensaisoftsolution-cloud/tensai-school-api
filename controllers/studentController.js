@@ -1236,8 +1236,36 @@ const notifyMissingDocuments = async (req, res) => {
         res.status(500).json({ message: "Server Error" }); 
     }
 };
+// 🌟 BULLETPROOF PARENT CHECKER
+const checkParent = async (req, res) => {
+    try {
+        const { email } = req.body;
+        if (!email) return res.json({ found: false });
+
+        const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
+        const User = require('../models/User'); // Ensure User model is loaded
+
+        // Look for an existing parent with this email
+        const parent = await User.findOne({ 
+            email: email.toLowerCase().trim(), 
+            role: 'parent', 
+            schoolId 
+        });
+
+        if (parent) {
+            return res.json({ found: true, name: parent.name, phone: parent.phone });
+        }
+
+        res.json({ found: false });
+    } catch (error) {
+        console.error("Check Parent Error:", error);
+        res.status(500).json({ message: "Server Error" });
+    }
+};
+
+
 
 module.exports = { 
     getStudents, createStudent, updateStudent, deleteStudent, importStudents, 
-    exportStudents, getStudentById, publicApply, getPublicSettings, getPublicSchools, notifyPayment, notifyMissingDocuments
+    exportStudents, getStudentById, publicApply, getPublicSettings, getPublicSchools, notifyPayment, notifyMissingDocuments, checkParent
 };

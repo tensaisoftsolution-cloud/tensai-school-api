@@ -3,7 +3,7 @@ const router = express.Router();
 const { 
     getStudents, createStudent, updateStudent, deleteStudent, 
     importStudents, exportStudents, getStudentById,
-    publicApply, getPublicSettings, notifyPayment, notifyMissingDocuments, getPublicSchools 
+    publicApply, getPublicSettings, notifyPayment, notifyMissingDocuments, getPublicSchools, checkParent 
 } = require('../controllers/studentController');
 
 const { protect, directorOnly, authorize } = require('../middleware/authMiddleware');
@@ -30,6 +30,7 @@ router.get('/public/settings', getPublicSettings);
 router.post('/public/apply', applyLimiter, upload.any(), publicApply);
 router.post('/notify', protect, notifyMissingDocuments);
 router.get('/public/schools', getPublicSchools);
+router.post('/check-parent', protect, checkParent);
 // =================================================
 // 🔒 PROTECTED ROUTES
 // =================================================
