@@ -60,7 +60,8 @@ const login = async (req, res) => {
       schoolLogo: user.schoolLogo, 
       token: generateToken(user._id, rememberMe), studentClass: user.studentClass,
       academicLevel: user.academicLevel, teachingClasses: user.teachingClasses, 
-      teachingPhases: user.teachingPhases, gameStats: user.gameStats || {} 
+      teachingPhases: user.teachingPhases, gameStats: user.gameStats || {},
+      schoolId: (user.role === 'director' || user.role === 'superAdmin') ? user._id : user.schoolId
     });
   } catch (error) { res.status(500).json({ message: "Server Error" }); }
 };
