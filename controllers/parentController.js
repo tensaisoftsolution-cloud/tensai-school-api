@@ -386,5 +386,29 @@ const generateAIReport = async (req, res) => {
         res.status(500).json({ report: "An error occurred while generating the AI report. Please try again later." });
     }
 };
+// @desc    Update child's pickup location
+// @route   PUT /api/parents/child-location/:childId
+const updateChildLocation = async (req, res) => {
+    try {
+        const { lat, lng, address } = req.body;
+        
+        const child = await User.findOneAndUpdate(
+            { _id: req.params.childId, parentId: req.user._id }, // Security guard
+            { 
+                $set: { 
+                    "pickupLocation.lat": lat, 
+                    "pickupLocation.lng": lng,
+                    "pickupLocation.address": address || "Pinned from Map",
+                    "pickupLocation.isConfirmed": true // 🌟 Instantly verifies the location!
+                } 
+            },
+            { new: true }
+        );
+        
+        res.json({ message: "Location confirmed and saved!", pickupLocation: child.pickupLocation });
+    } catch (error) {
+        res.status(500).json({ message: "Server Error" });
+    }
+};
 
-module.exports = { getParentDashboard, getChildBulletin, generateAIReport };
+module.exports = { getParentDashboard, getChildBulletin, generateAIReport, updateChildLocation };
