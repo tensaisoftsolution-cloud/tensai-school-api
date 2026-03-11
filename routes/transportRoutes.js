@@ -1,11 +1,21 @@
 const express = require('express');
 const router = express.Router();
-const { protect, roleCheck } = require('../middleware/authMiddleware');
+const { protect } = require('../middleware/authMiddleware'); // Removed the breaking roleCheck
 const { getDriverManifest, updateTripStatus, boardStudent } = require('../controllers/transportController');
 
+// 🌟 THE BULLETPROOF INLINE MIDDLEWARE
+// This guarantees the user is a driver without relying on external files!
+const checkDriver = (req, res, next) => {
+    if (req.user && req.user.role === 'driver') {
+        next();
+    } else {
+        res.status(403).json({ message: 'Access Denied: Not authorized as a driver' });
+    }
+};
+
 // 🚌 DRIVER ROUTES
-router.get('/manifest', protect, roleCheck(['driver']), getDriverManifest);
-router.put('/status', protect, roleCheck(['driver']), updateTripStatus);
-router.put('/board/:studentId', protect, roleCheck(['driver']), boardStudent);
+router.get('/manifest', protect, checkDriver, getDriverManifest);
+router.put('/status', protect, checkDriver, updateTripStatus);
+router.put('/board/:studentId', protect, checkDriver, boardStudent);
 
 module.exports = router;
