@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const bcrypt = require('bcryptjs');
 const nodemailer = require('nodemailer');
+const SaaSSettings = require('../models/SaaSSettings'); // 🌟 IMPORT SAAS SETTINGS
 
 const transporter = nodemailer.createTransport({
     service: 'gmail',
@@ -11,6 +12,56 @@ const transporter = nodemailer.createTransport({
 });
 
 const COOLDOWN_PERIOD = 24 * 60 * 60 * 1000;
+
+// 🌟 THE PRO HTML EMAIL ENGINE
+const generateEmailTemplate = (otp, type, saas) => {
+    const platformName = saas?.platformName || "Tensai School ERP";
+    const platformColor = saas?.platformColor || "#4f46e5";
+    // Construct the absolute image URL if a logo exists
+    const logoUrl = saas?.platformLogo 
+        ? `https://type-tensai-school-api-staging.onrender.com/api/${saas.platformLogo.replace(/\\/g, '/').replace(/^\/+/, '')}`
+        : "https://ui-avatars.com/api/?name=Tensai&background=4f46e5&color=fff";
+
+    const title = type === 'verify' ? 'Email Verification Code' : 'Authorize Email Change';
+    const message = type === 'verify' 
+        ? 'We received a request to verify your email address. Please use the verification code below to complete the process.'
+        : 'We received a request to change the email address linked to your account. Please use the verification code below to authorize this change.';
+
+    return `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"></head>
+    <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f3f4f6; margin: 0; padding: 40px 0;">
+        <div style="max-w: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.05);">
+            
+            <div style="background-color: ${platformColor}; padding: 30px 20px; text-align: center;">
+                <img src="${logoUrl}" alt="${platformName}" style="max-height: 60px; margin-bottom: 15px; border-radius: 8px; object-fit: contain;">
+                <h1 style="color: #ffffff; margin: 0; font-size: 24px; font-weight: 800; letter-spacing: 0.5px;">${platformName}</h1>
+            </div>
+
+            <div style="padding: 40px 30px; text-align: center;">
+                <h2 style="color: #1f2937; font-size: 20px; margin-top: 0; margin-bottom: 15px;">${title}</h2>
+                <p style="color: #6b7280; font-size: 16px; line-height: 1.6; margin-bottom: 30px;">${message}</p>
+
+                <div style="background-color: #f8fafc; border: 2px dashed ${platformColor}; border-radius: 12px; padding: 20px; margin: 0 auto; width: fit-content; margin-bottom: 30px;">
+                    <span style="font-family: monospace; font-size: 36px; font-weight: 900; letter-spacing: 12px; color: ${platformColor}; display: block; margin-left: 12px;">${otp}</span>
+                </div>
+
+                <p style="color: #ef4444; font-size: 14px; font-weight: bold; margin-bottom: 0;">⏳ This code will expire in 10 minutes.</p>
+                <p style="color: #9ca3af; font-size: 13px; margin-top: 10px;">If you did not request this action, please ignore this email and ensure your account is secure.</p>
+            </div>
+
+            <div style="background-color: #f9fafb; border-top: 1px solid #e5e7eb; padding: 20px; text-align: center;">
+                <p style="color: #9ca3af; font-size: 12px; margin: 0;">
+                    &copy; ${new Date().getFullYear()} ${platformName}. All rights reserved.<br>
+                    This is an automated security message, please do not reply.
+                </p>
+            </div>
+        </div>
+    </body>
+    </html>
+    `;
+};
 
 // 🌟 FIX: Added 'email' and 'isCurrentEmailVerified' to the response
 const getSecurityStatus = async (req, res) => {
@@ -61,10 +112,13 @@ const requestCurrentOtp = async (req, res) => {
         }, { strict: false });
 
         try {
+            // 🌟 FETCH SAAS SETTINGS & SEND PRO EMAIL
+            const saas = await SaaSSettings.findOne({});
             await transporter.sendMail({
-                from: process.env.EMAIL_USER || 'ERP System', to: user.email,
-                subject: "Verify Your Email",
-                html: `<h3>Email Verification</h3><p>Your verification code is: <b>${otp}</b></p>`
+                from: `"${saas?.platformName || 'Tensai ERP'}" <${process.env.EMAIL_USER}>`,
+                to: user.email,
+                subject: `🔒 ${saas?.platformName || 'Tensai ERP'} - Your Verification Code`,
+                html: generateEmailTemplate(otp, 'verify', saas) // 🌟 INJECTS THE HTML
             });
             res.json({ message: "Verification code sent to your email." });
         } catch (err) {
@@ -117,11 +171,14 @@ const requestNewOtp = async (req, res) => {
             $set: { newEmailOtp: String(otp), newEmailOtpExpires: Date.now() + 10 * 60 * 1000, pendingNewEmail: newEmail }
         }, { strict: false });
 
-        try {
+       try {
+            // 🌟 FETCH SAAS SETTINGS & SEND PRO EMAIL
+            const saas = await SaaSSettings.findOne({});
             await transporter.sendMail({
-                from: process.env.EMAIL_USER || 'ERP System', to: newEmail,
-                subject: "Verify New Email",
-                html: `<h3>Verify Email Address</h3><p>Your code to link this email to your account is: <b>${otp}</b></p>`
+                from: `"${saas?.platformName || 'Tensai ERP'}" <${process.env.EMAIL_USER}>`,
+                to: newEmail,
+                subject: `🔒 ${saas?.platformName || 'Tensai ERP'} - Authorize Email Change`,
+                html: generateEmailTemplate(otp, 'change', saas) // 🌟 INJECTS THE HTML
             });
             res.json({ message: "Verification code sent to your NEW email." });
         } catch (err) {
