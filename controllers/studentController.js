@@ -157,6 +157,70 @@ const generateParentWelcomeEmail = (name, email, password, finalSchoolName, bill
     `;
 };
 
+// 🌟 THE UPGRADED PAYMENT REMINDER EMAIL (SCHOOL BRANDED ONLY + BILL)
+const generatePaymentReminderEmail = (parentName, studentName, schoolName, schoolLogoUrl, billDetails) => {
+    const extraFeesHtml = (billDetails.extraFees || []).map(fee => `
+        <tr>
+            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">${fee.name}</td>
+            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; text-align: right; color: #475569;">${fee.fee} DA</td>
+        </tr>
+    `).join('');
+
+    const balance = billDetails.totalAmount - billDetails.amountPaid;
+
+    return `
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 650px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
+        <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #ea580c;">
+
+            <div style="text-align: center; margin-bottom: 25px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px;">
+                ${schoolLogoUrl ? `<img src="${schoolLogoUrl}" alt="School Logo" style="max-height: 60px; margin-bottom: 10px; display: inline-block;" />` : ''}
+                <h2 style="color: #1e1b4b; margin: 0; font-size: 20px; font-weight: bold;">${schoolName}</h2>
+            </div>
+
+            <h3 style="color: #ea580c; margin-top: 0; font-size: 22px; text-align: center;">تذكير بدفع الرسوم / Payment Reminder</h3>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Dear <strong>${parentName}</strong>,</p>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Please be informed that the fees for <strong>${studentName}</strong> are pending. Below is the detailed breakdown of the bill:</p>
+
+            <div style="margin-top: 30px; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+                <div style="background-color: #f8fafc; padding: 15px 20px; border-bottom: 1px solid #e2e8f0;">
+                    <h3 style="margin: 0; color: #334155; font-size: 15px;">Invoice Details / تفاصيل الفاتورة</h3>
+                </div>
+                <div style="padding: 20px;">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+                        <tr>
+                            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Base Fee</td>
+                            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; text-align: right; color: #475569;">${billDetails.baseFee || 0} DA</td>
+                        </tr>
+                        ${extraFeesHtml}
+                        <tr>
+                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; font-size: 15px;">Total Amount</td>
+                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; text-align: right; font-size: 15px;">${billDetails.totalAmount || 0} DA</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px 0; font-weight: bold; color: #16a34a;">Amount Paid</td>
+                            <td style="padding: 8px 0; font-weight: bold; color: #16a34a; text-align: right;">${billDetails.amountPaid || 0} DA</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px 0; font-weight: 900; color: #dc2626; font-size: 16px;">Balance Due / المبلغ المتبقي</td>
+                            <td style="padding: 8px 0; font-weight: 900; color: #dc2626; text-align: right; font-size: 16px;">${balance} DA</td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+
+            <p style="font-size: 14px; color: #475569; text-align: center; margin-top: 25px;">
+                يرجى التقرب من الإدارة لتسوية الوضعية في أقرب وقت.<br/>
+                Please visit the administration to settle the balance.
+            </p>
+
+            <div style="text-align: center; margin-top: 30px; border-top: 1px solid #e5e7eb; padding-top: 20px;">
+                <p style="color: #9ca3af; font-size: 12px; margin: 0;">نشكركم على تفهمكم.<br/>Thank you for your cooperation.</p>
+            </div>
+        </div>
+    </div>
+    `;
+};
+
 const fixStudentFolderAndPaths = (studentName, identifier, role, files, existingDirName = null) => {
     let correctDirName;
     if (existingDirName) {
@@ -1132,8 +1196,9 @@ const notifyPayment = async (req, res) => {
         return res.status(400).json({ message: "No Parent Email found for this student." });
     }
 
-    const totalAmount = student.paymentDetails?.totalAmount || 0;
-    const amountPaid = student.paymentDetails?.amountPaid || 0;
+    const paymentDetails = student.paymentDetails || {};
+    const totalAmount = paymentDetails.totalAmount || 0;
+    const amountPaid = paymentDetails.amountPaid || 0;
     const dueAmount = totalAmount - amountPaid;
 
     if (dueAmount <= 0) {
@@ -1141,38 +1206,23 @@ const notifyPayment = async (req, res) => {
     }
 
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
-    const schoolName = req.user.schoolName || "Tensai School ERP";
-    const studentNameAr = student.nameAr || student.name; 
 
-    const htmlContent = `
-        <div style="font-family: Arial, sans-serif; text-align: center; padding: 30px; background-color: #f8fafc; border-radius: 10px;">
-            <div style="background-color: white; padding: 30px; border-radius: 10px; border-top: 5px solid #ea580c; box-shadow: 0 4px 6px rgba(0,0,0,0.05); max-width: 500px; margin: 0 auto;">
-                <h2 style="color: #1e1b4b; margin-bottom: 5px;">${schoolName}</h2>
-                <h3 style="color: #ea580c; margin-top: 0;">تذكير بدفع الرسوم / Payment Reminder</h3>
-                
-                <p style="font-size: 16px; color: #334155; line-height: 1.6; font-weight: bold; margin-top: 20px;">
-                    نعلمكم أن رسوم التلميذ <strong>${studentNameAr}</strong> غير مسددة بالكامل.
-                    <br/>
-                    Please be informed that the fees for <strong>${student.name}</strong> are pending.
-                </p>
-                
-                <div style="background-color: #fff7ed; border: 1px solid #fed7aa; padding: 15px; border-radius: 8px; margin: 20px 0;">
-                    <p style="margin: 0; font-size: 18px; color: #c2410c;">
-                        <strong>المبلغ المتبقي / Balance Due:</strong><br/>
-                        <span style="font-size: 24px; font-family: monospace; font-weight: 900;">${dueAmount.toLocaleString()} DA</span>
-                    </p>
-                </div>
+    // 🌟 FETCH SCHOOL SETTINGS FOR LOGO & NAME
+    let settings = null;
+    if (SettingsModel) {
+        settings = await SettingsModel.findOne({ schoolId });
+    }
+    const directorAccount = await User.findById(schoolId);
 
-                <p style="font-size: 14px; color: #475569;">
-                    يرجى التقرب من الإدارة لتسوية الوضعية في أقرب وقت.<br/>
-                    Please visit the administration to settle the balance.
-                </p>
+    const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
+    const schoolLogoUrl = getFullUrl(settings?.logo);
+    const schoolName = settings?.schoolName || (directorAccount ? directorAccount.schoolName : "") || req.user.schoolName || "Tensai School ERP";
 
-                <hr style="margin: 30px 0 20px 0; border: none; border-top: 1px solid #e2e8f0;" />
-                <p style="font-size: 12px; color: #94a3b8; margin: 0;">نشكركم على تفهمكم.<br/>Thank you for your cooperation.</p>
-            </div>
-        </div>
-    `;
+    const parentName = student.parentName || 'Parent';
+    const studentName = student.nameAr || student.name;
+
+    // 🌟 GENERATE THE PRO EMAIL USING THE NEW ENGINE
+    const htmlContent = generatePaymentReminderEmail(parentName, studentName, schoolName, schoolLogoUrl, paymentDetails);
 
     try {
         await sendEmail({
@@ -1181,7 +1231,9 @@ const notifyPayment = async (req, res) => {
             html: htmlContent
         });
 
-        await createLog(schoolId, req.user.name, req.user.role === 'director' ? 'Director' : 'Secretary', 'Payment Reminder', `Sent Email to ${student.name}'s parent.`);
+        if (typeof createLog === 'function') {
+            await createLog(schoolId, req.user.name, req.user.role === 'director' ? 'Director' : 'Secretary', 'Payment Reminder', `Sent Email to ${student.name}'s parent.`);
+        }
 
         res.json({ message: "Email reminder sent successfully!" });
     } catch (emailErr) {
