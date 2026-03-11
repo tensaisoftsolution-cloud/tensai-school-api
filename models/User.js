@@ -155,6 +155,8 @@ const userSchema = mongoose.Schema(
     replacementRate: { type: Number, default: 0 }, 
     ssNumber: { type: String, default: "" },       
     irg: { type: Number, default: 0 },
+    // 🌟 NEW: FOR DRIVERS
+    assignedRoute: { type: String, default: "" },
     
     // SECURITY & VERIFICATION
     emailChangeOtp: { type: String },

@@ -112,8 +112,8 @@ const createStaff = async (req, res) => {
   let { 
     name, nameAr, email, phone, role, password, permissions, 
     joinedDate, certificate, teachingAssignments, teachingPhases, isClubManager,
-    birthDate, wilayaOfBirth, communeOfBirth
-  } = req.body; 
+    birthDate, wilayaOfBirth, communeOfBirth, assignedRoute 
+  } = req.body;
 
   try {
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
@@ -162,7 +162,7 @@ const createStaff = async (req, res) => {
     const legacySubjects = [...new Set(finalAssignments.map(a => a.subject))];
     const legacyClasses = [...new Set(finalAssignments.map(a => a.class))];
 
-    const user = await User.create({
+   const user = await User.create({
       name, nameAr, email, phone, role: finalRole, jobTitle: jobTitle, password, permissions, schoolId: schoolId,
       joinedDate: joinedDate || Date.now(), certificate, certificateFile, photo, idDoc,
       isClubManager: isClubManager === 'true' || isClubManager === true,
@@ -170,7 +170,8 @@ const createStaff = async (req, res) => {
       teachingSubjects: legacySubjects, teachingClasses: legacyClasses,
       birthDate: birthDate || null,
       wilayaOfBirth: wilayaOfBirth || "",
-      communeOfBirth: communeOfBirth || ""
+      communeOfBirth: communeOfBirth || "",
+      assignedRoute: assignedRoute || "" // 🌟 ADDED HERE
     });
 
     if (user) {
@@ -303,7 +304,8 @@ const updateStaff = async (req, res) => {
       teachingAssignments: finalAssignments, teachingPhases: finalPhases, teachingSubjects: legacySubjects, teachingClasses: legacyClasses,
       birthDate: req.body.birthDate,
       wilayaOfBirth: req.body.wilayaOfBirth,
-      communeOfBirth: req.body.communeOfBirth
+      communeOfBirth: req.body.communeOfBirth,
+      assignedRoute: req.body.assignedRoute || "" // 🌟 ADDED HERE
     };
 
     if (req.body.isClubManager !== undefined) {
