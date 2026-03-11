@@ -278,9 +278,20 @@ const getSchools = async (req, res) => {
 const sendBroadcast = async (req, res) => {
   try {
     const { title, message, target, targetEmail } = req.body; 
-    const newNotification = await Notification.create({ title, message, targetAudience: target || "all", targetEmail: target === "specific" ? targetEmail : null, type: "info" });
+    
+    const newNotification = await Notification.create({ 
+        title, 
+        message, 
+        // 🌟 THE FIX: Isolate admin broadcasts with a classified tag!
+        targetAudience: target === "specific" ? "admin_to_director" : "all", 
+        targetEmail: target === "specific" ? targetEmail : null, 
+        type: "info" 
+    });
+    
     res.status(201).json({ message: "Broadcast sent successfully!", notification: newNotification });
-  } catch (error) { res.status(500).json({ message: "Failed to send broadcast" }); }
+  } catch (error) { 
+      res.status(500).json({ message: "Failed to send broadcast" }); 
+  }
 };
 
 // 🌟 UPGRADED: Smart Suspension (Excludes Teachers, Students, and Parents)
