@@ -48,6 +48,7 @@ const templateRoutes = require('./routes/templateRoutes');
 const saasSettingsRoutes = require('./routes/saasSettingsRoutes');
 const emergencyRoutes = require('./routes/emergencyRoutes');
 const profileRoutes = require('./routes/profileRoutes');
+const transportRoutes = require('./routes/transportRoutes');
 
 // Connect to Database
 connectDB();
@@ -139,6 +140,7 @@ app.use('/api/templates', require('./routes/templateRoutes'));
 app.use('/api/auth/saas-settings', saasSettingsRoutes);
 app.use('/api/emergency', emergencyRoutes);
 app.use('/api/profile', profileRoutes);
+app.use('/api/transport', require('./routes/transportRoutes'));
 
 app.get("/", (req, res) => {
   res.send("API is running...");

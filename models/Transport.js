@@ -14,7 +14,9 @@ const transportSchema = mongoose.Schema({
     // 🎒 THE PASSENGERS (Students assigned to this bus)
     students: [{ 
         studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-        pickupOrder: { type: Number, default: 0 } // Sorts the list for the driver
+        pickupOrder: { type: Number, default: 0 }, // Sorts the list for the driver
+        isBoarded: { type: Boolean, default: false }, // 🌟 NEW: Check-in status!
+        boardedAt: { type: Date }                     // 🌟 NEW: Exact time they boarded
     }],
     
     // 📍 REAL-TIME TRACKING ENGINE
