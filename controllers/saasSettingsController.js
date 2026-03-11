@@ -95,4 +95,4 @@ const updateSaaSBranding = async (req, res) => {
     }
 };
 
-module.exports = { getSaaSSettings, updateSaaSSettings, updateSaaSBranding, getSaaSSettings , getPublicSaaSSettings };
+module.exports = { getSaaSSettings, updateSaaSSettings, updateSaaSBranding, getPublicSaaSSettings };
