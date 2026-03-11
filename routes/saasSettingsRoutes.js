@@ -3,7 +3,9 @@ const router = express.Router();
 const multer = require('multer'); 
 const fs = require('fs');
 const path = require('path');
-const { getSaaSSettings, updateSaaSSettings, updateSaaSBranding } = require('../controllers/saasSettingsController');
+
+// 🌟 ADDED 'getPublicSaaSSettings' TO THE IMPORTS
+const { getSaaSSettings, updateSaaSSettings, updateSaaSBranding, getPublicSaaSSettings } = require('../controllers/saasSettingsController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 
 const saasStorage = multer.diskStorage({
@@ -18,6 +20,9 @@ const saasStorage = multer.diskStorage({
     }
 });
 const saasUpload = multer({ storage: saasStorage });
+
+// 🌟 OPENED THE DOOR FOR THE GUEST FOOTER
+router.get('/public', getPublicSaaSSettings);
 
 router.route('/')
   .get(getSaaSSettings)

@@ -12,6 +12,20 @@ const getSaaSSettings = async (req, res) => {
     res.status(500).json({ message: 'Server Error' });
   }
 };
+// @desc    Get Public SaaS Settings (For Footer, Hides Financial & Legal Data)
+// @route   GET /api/saas-settings/public
+// @access  Public
+const getPublicSaaSSettings = async (req, res) => {
+  try {
+    // 🌟 SELECT ONLY NON-SENSITIVE DATA!
+    const settings = await SaaSSettings.findOne({}).select(
+        'platformName platformColor platformLogo supportEmail offices'
+    );
+    res.json(settings || {});
+  } catch (error) {
+    res.status(500).json({ message: 'Server Error' });
+  }
+};
 
 // @desc    Update SaaS Settings (Subscription Plans only)
 const updateSaaSSettings = async (req, res) => {
@@ -81,4 +95,4 @@ const updateSaaSBranding = async (req, res) => {
     }
 };
 
-module.exports = { getSaaSSettings, updateSaaSSettings, updateSaaSBranding };
+module.exports = { getSaaSSettings, updateSaaSSettings, updateSaaSBranding, getSaaSSettings , getPublicSaaSSettings };
