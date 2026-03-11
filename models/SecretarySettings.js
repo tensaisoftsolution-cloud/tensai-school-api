@@ -43,8 +43,9 @@ const decisionSchema = new mongoose.Schema({
 
 // Logistics & Finance Schemas
 const transportSchema = new mongoose.Schema({
-  name: { type: String, required: true }, 
-  vehicle: { type: String, default: "" }, 
+  name: { type: String, required: true }, // The Route (Chemin)
+  vehicle: { type: String, default: "" }, // Bus Plate Number
+  capacity: { type: Number, default: 30 },// 🌟 NEW: Bus Seat Capacity
   fee: { type: Number, default: 0 }       
 });
 
