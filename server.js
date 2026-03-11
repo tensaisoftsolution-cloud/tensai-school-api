@@ -66,16 +66,44 @@ const io = new Server(server, {
 
 app.set('io', io);
 
-io.on('connection', (socket) => {
-    console.log(`🔌 A user connected to WebSockets: ${socket.id}`);
-    // 🚌 🌟 THE LIVE BUS TRACKING ENGINE
-    socket.on('driver_location_update', (data) => {
-        // Broadcast the live GPS to anyone in the school (Parents/Admins)
-        io.emit(`bus_location_${data.schoolId}`, data); 
+// 🌟 THE SOCKET MEMORY CACHE
+// This remembers the last known location of every bus!
+const liveBusLocations = {};
+
+io.on("connection", (socket) => {
+    console.log("User connected to socket:", socket.id);
+
+    // 1. THE LATE JOINER FIX: Parent asks for the current map state
+    socket.on("request_initial_buses", ({ schoolId }) => {
+        if (liveBusLocations[schoolId]) {
+            // Send every active bus for this school immediately to the user
+            Object.values(liveBusLocations[schoolId]).forEach(busData => {
+                socket.emit(`bus_location_${schoolId}`, busData);
+            });
+        }
     });
 
-    socket.on('driver_trip_ended', (data) => {
+    // 2. DRIVER SENDS PING
+    socket.on("driver_location_update", (data) => {
+        // Save it to the server's memory
+        if (!liveBusLocations[data.schoolId]) liveBusLocations[data.schoolId] = {};
+        liveBusLocations[data.schoolId][data.routeId] = data;
+
+        // Broadcast to parents
+        io.emit(`bus_location_${data.schoolId}`, data);
+    });
+
+    // 3. DRIVER ENDS TRIP
+    socket.on("driver_trip_ended", (data) => {
+        // Delete this specific bus from the server's memory
+        if (liveBusLocations[data.schoolId] && data.routeId) {
+            delete liveBusLocations[data.schoolId][data.routeId];
+        }
         io.emit(`bus_ended_${data.schoolId}`, data);
+    });
+
+    socket.on("disconnect", () => {
+        console.log("User disconnected:", socket.id);
     });
 });
 
