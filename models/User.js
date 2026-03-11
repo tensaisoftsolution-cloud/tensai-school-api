@@ -99,10 +99,19 @@ const userSchema = mongoose.Schema(
     previousSchool: { type: String },
     academicHistory: { type: String },
 
-    // 1. BOARDING TYPE 
+    // --- 1. BOARDING & TRANSPORTATION ---
     boardingType: { type: String, default: 'External' },
     canteenSubscription: { type: Boolean, default: false }, 
     transportMode: { type: String, default: 'Private' }, 
+    
+    // 🌟 THE NEW GPS & ROUTE ENGINE
+    transportRouteId: { type: mongoose.Schema.Types.ObjectId, ref: 'Transport' }, // Which bus they ride
+    pickupLocation: {
+        lat: { type: Number },
+        lng: { type: Number },
+        address: { type: String }, // Parent can drop a pin, and we save the exact coordinates!
+        isConfirmed: { type: Boolean, default: false }
+    },
 
     // 2. PAYMENT DETAILS 
     paymentDetails: {
