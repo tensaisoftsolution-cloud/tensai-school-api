@@ -67,6 +67,15 @@ app.set('io', io);
 
 io.on('connection', (socket) => {
     console.log(`🔌 A user connected to WebSockets: ${socket.id}`);
+    // 🚌 🌟 THE LIVE BUS TRACKING ENGINE
+    socket.on('driver_location_update', (data) => {
+        // Broadcast the live GPS to anyone in the school (Parents/Admins)
+        io.emit(`bus_location_${data.schoolId}`, data); 
+    });
+
+    socket.on('driver_trip_ended', (data) => {
+        io.emit(`bus_ended_${data.schoolId}`, data);
+    });
 });
 
 // Middleware
