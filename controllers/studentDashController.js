@@ -1,9 +1,11 @@
 const User = require('../models/User');
 const Attendance = require('../models/Attendance');
 const Notification = require('../models/Notification');
-let Homework, Schedule;
+let Homework, Schedule, TransportManifest;
 try { Homework = require('../models/Homework'); } catch (e) {}
 try { Schedule = require('../models/Schedule'); } catch (e) {}
+// 🌟 Added the Manifest model for the Scanner
+try { TransportManifest = require('../models/TransportManifest'); } catch (e) {} 
 
 // @desc    Get Student Dashboard Stats
 const getStudentDashboard = async (req, res) => {
@@ -32,7 +34,6 @@ const getStudentDashboard = async (req, res) => {
             });
         }
 
-        // 🌟 THE FIX: Querying individual documents using 'dayOfWeek' based on your model!
         let todayClasses = [];
         if (Schedule && student.studentClass) {
             const dayIndex = algDate.getDay(); 
@@ -41,11 +42,9 @@ const getStudentDashboard = async (req, res) => {
             const daysFr = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
             const daysAr = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
-            // Escape special characters in class name just to be safe
             const safeClassName = student.studentClass.trim();
             const regexClass = new RegExp(`^${safeClassName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
 
-            // Grab every individual schedule document for this class that falls on today's dayOfWeek
             todayClasses = await Schedule.find({ 
                 class: regexClass,
                 $or: [
@@ -67,7 +66,7 @@ const getStudentDashboard = async (req, res) => {
             photo: student.photo,
             attendancePercentage: attendancePercentage,
             pendingHomeworkCount: pendingHomeworkCount,
-            schedule: todayClasses, // This now sends the array of all class documents for today!
+            schedule: todayClasses,
             notifications: notifications
         });
 
@@ -157,4 +156,71 @@ const removeSubmission = async (req, res) => {
     }
 };
 
-module.exports = { getStudentDashboard, getMyHomework, submitHomework, removeSubmission };
+// =================================================================================
+// 🌟 NEW: THE BUS QR SCANNING ENGINE
+// =================================================================================
+const studentScanBusQR = async (req, res) => {
+    try {
+        const { manifestId } = req.body;
+        const studentId = req.user._id;
+
+        // 1. Find the Bus Trip (Manifest)
+        const manifest = await TransportManifest.findById(manifestId);
+        if (!manifest) return res.status(404).json({ message: "Bus trip not active or not found." });
+
+        // 2. Look for the student in the driver's passenger list
+        // Note: Depending on your DB schema, it might be 'students' or 'passengers'
+        const passengerArray = manifest.students || manifest.passengers;
+        if (!passengerArray) return res.status(400).json({ message: "Invalid manifest data." });
+
+        const passengerIndex = passengerArray.findIndex(p => p.studentId.toString() === studentId.toString());
+
+        if (passengerIndex === -1) {
+            return res.status(400).json({ message: "You are not assigned to this bus trip!" });
+        }
+
+        // 3. Mark the student as Boarded!
+        passengerArray[passengerIndex].isBoarded = true;
+        await manifest.save();
+
+        // 4. Get the Student's data to notify the Parent
+        const student = await User.findById(studentId);
+
+        if (student && student.parentEmail) {
+            // 🌟 SEND NOTIFICATION TO PARENT
+            await Notification.create({
+                title: "Bus Boarding Alert 🚌",
+                message: `${student.name} has successfully boarded the bus (${manifest.routeName || 'School Bus'}).`,
+                targetAudience: "specific",
+                targetEmail: student.parentEmail,
+                schoolId: student.schoolId,
+                type: "alert" // This makes it pulse red in the Parent Dashboard!
+            });
+        }
+
+        // 5. 🌟 TRIGGER THE DRIVER'S DASHBOARD INSTANTLY
+        // This fires the socket directly from the server to the driver's tablet
+        const io = req.app.get('io'); 
+        if (io) {
+            io.emit(`student_boarded_${student.schoolId}`, {
+                manifestId: manifestId,
+                studentId: studentId
+            });
+        }
+
+        res.status(200).json({ message: "Boarded successfully!", manifestId });
+
+    } catch (error) {
+        console.error("QR Scan Error:", error);
+        res.status(500).json({ message: "Server error processing QR code." });
+    }
+};
+
+// Don't forget to export the new function!
+module.exports = { 
+    getStudentDashboard, 
+    getMyHomework, 
+    submitHomework, 
+    removeSubmission, 
+    studentScanBusQR 
+};
