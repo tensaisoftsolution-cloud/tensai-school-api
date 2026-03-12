@@ -1,7 +1,7 @@
 const User = require('../models/User');
 const Attendance = require('../models/Attendance');
 const Notification = require('../models/Notification');
-let Homework, Schedule, TransportManifest;
+let Homework, Schedule;
 try { Homework = require('../models/Homework'); } catch (e) {}
 try { Schedule = require('../models/Schedule'); } catch (e) {}
 
