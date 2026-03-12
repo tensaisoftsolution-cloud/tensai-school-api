@@ -10,7 +10,7 @@ const getDriverManifest = async (req, res) => {
         const schoolId = req.user.schoolId;
 
         // 1. Try to find the existing active Transport document for this driver
-        let transport = await Transport.findOne({ driverId }).populate('students.studentId', 'name nameAr studentClass photo');
+        let transport = await Transport.findOne({ driverId }).populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
 
         // 2. Auto-Generate the route if it's their first time opening the app!
         if (!transport) {
@@ -68,7 +68,7 @@ const getDriverManifest = async (req, res) => {
             transport.students = syncedStudents;
             await transport.save();
             // Re-populate to get the names and photos for the new kids
-            transport = await Transport.findById(transport._id).populate('students.studentId', 'name nameAr studentClass photo');
+            transport = await Transport.findById(transport._id).populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
         }
 
         res.json(transport);
@@ -95,7 +95,7 @@ const updateTripStatus = async (req, res) => {
             { driverId: req.user._id },
             updateQuery,
             { new: true }
-        ).populate('students.studentId', 'name nameAr studentClass photo');
+        ).populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
 
         res.json(transport);
     } catch (error) {
@@ -119,7 +119,7 @@ const boardStudent = async (req, res) => {
                 } 
             },
             { new: true }
-        ).populate('students.studentId', 'name nameAr studentClass photo');
+        ).populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
 
         if (!transport) return res.status(404).json({ message: "Student not found on this bus." });
 
