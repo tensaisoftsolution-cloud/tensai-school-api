@@ -217,11 +217,15 @@ const studentScanBusQR = async (req, res) => {
             console.log("❌ MASSIVE ERROR: req.app.get('io') is undefined! The server cannot speak!");
         }
 
-        res.status(200).json({ message: "Boarded successfully!", manifestId });
+      res.status(200).json({ message: "Boarded successfully!", manifestId });
 
     } catch (error) {
         console.error("QR Scan Error:", error);
-        res.status(500).json({ message: "Server error processing QR code." });
+        
+        // 🌟 X-RAY VISION: We send the EXACT code crash directly to the phone screen!
+        res.status(500).json({ 
+            message: `Backend Crash: ${error.message}` 
+        });
     }
 };
 
