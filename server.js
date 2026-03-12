@@ -105,9 +105,8 @@ io.on("connection", (socket) => {
     socket.on("disconnect", () => {
         console.log("User disconnected:", socket.id);
     });
-});
 
-// Inside your main socket.on('connection', (socket) => { ... }) block:
+    // 4. Student is approaching the bus stop - send push notification to parent
 
 socket.on("student_approaching", async (data) => {
     try {
@@ -157,7 +156,11 @@ socket.on("student_approaching", async (data) => {
     } catch (error) {
         console.error("Failed to process approaching push notification:", error);
     }
+   });
+
 });
+
+
 
 // Middleware
 app.use(cors({
