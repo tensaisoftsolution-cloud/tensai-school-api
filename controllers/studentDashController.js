@@ -199,13 +199,16 @@ const studentScanBusQR = async (req, res) => {
         }
 
         // 5. 🌟 TRIGGER THE DRIVER'S DASHBOARD INSTANTLY
-        // This fires the socket directly from the server to the driver's tablet
         const io = req.app.get('io'); 
+        
         if (io) {
+            console.log(`📢 SERVER SHOUTING: student_boarded_${student.schoolId}`); // <--- BACKEND X-RAY
             io.emit(`student_boarded_${student.schoolId}`, {
-                manifestId: manifestId,
-                studentId: studentId
+                manifestId: String(manifestId), // Force String
+                studentId: String(studentId) // Force String
             });
+        } else {
+            console.log("❌ MASSIVE ERROR: req.app.get('io') is undefined! The server cannot speak!");
         }
 
         res.status(200).json({ message: "Boarded successfully!", manifestId });
