@@ -161,8 +161,14 @@ const removeSubmission = async (req, res) => {
 // =================================================================================
 const studentScanBusQR = async (req, res) => {
     try {
+        // 🚨 ADD THESE TWO LINES AT THE VERY TOP!
+        console.log("🛑 API HIT! Someone just scanned the QR Code!");
+        console.log("📦 Data received:", req.body);
+
         const { manifestId } = req.body;
         const studentId = req.user._id;
+        
+        // ... rest of the code ...
 
         // 1. Find the Bus Trip (Manifest)
         const manifest = await TransportManifest.findById(manifestId);
