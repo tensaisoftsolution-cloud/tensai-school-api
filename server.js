@@ -107,6 +107,58 @@ io.on("connection", (socket) => {
     });
 });
 
+// Inside your main socket.on('connection', (socket) => { ... }) block:
+
+socket.on("student_approaching", async (data) => {
+    try {
+        const { schoolId, studentId, distance, eta } = data;
+        
+        // 1. Find the student and their parent's email
+        const User = require('./models/User'); // Adjust path if needed
+        const student = await User.findById(studentId);
+        
+        if (student && student.parentEmail) {
+            // 2. Find the parent to get their FCM Token
+            const parent = await User.findOne({ email: student.parentEmail });
+            
+            if (parent && parent.fcmToken) {
+                const messageTitle = "Bus Approaching! 🚌";
+                const messageBody = `The bus is approximately ${eta} minutes away from ${student.name}'s stop.`;
+                
+                // 3. 🌟 SEND THE ACTUAL FIREBASE PUSH NOTIFICATION
+                // (Make sure you have firebase-admin initialized in your backend)
+                const admin = require('firebase-admin');
+                await admin.messaging().send({
+                    token: parent.fcmToken,
+                    notification: {
+                        title: messageTitle,
+                        body: messageBody
+                    },
+                    android: {
+                        notification: {
+                            channelId: 'chat_notifications_v2', // Matches your Capacitor channel!
+                            sound: 'default'
+                        }
+                    }
+                });
+
+                // 4. Save to Database for the in-app bell icon
+                const Notification = require('./models/Notification');
+                await Notification.create({
+                    title: messageTitle,
+                    message: messageBody,
+                    targetAudience: "specific",
+                    targetEmail: parent.email,
+                    schoolId: schoolId,
+                    type: "alert"
+                });
+            }
+        }
+    } catch (error) {
+        console.error("Failed to process approaching push notification:", error);
+    }
+});
+
 // Middleware
 app.use(cors({
     origin: ['http://localhost:5173', 'https://tensai-school.com', 'https://www.tensai-school.com', 'capacitor://localhost', 'http://localhost'],
