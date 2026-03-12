@@ -1,6 +1,19 @@
 const Transport = require('../models/Transport');
 const User = require('../models/User');
 
+
+// 🌟 MATH ENGINE: Calculates distance between two GPS coordinates
+const getDistanceMeters = (lat1, lon1, lat2, lon2) => {
+    if (!lat1 || !lon1 || !lat2 || !lon2) return 0;
+    const R = 6371e3;
+    const p1 = lat1 * Math.PI/180;
+    const p2 = lat2 * Math.PI/180;
+    const deltaP = p2 - p1;
+    const deltaLon = (lon2 - lon1) * Math.PI/180;
+    const a = Math.sin(deltaP/2) * Math.sin(deltaP/2) + Math.cos(p1) * Math.cos(p2) * Math.sin(deltaLon/2) * Math.sin(deltaLon/2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return R * c; 
+};
 // @desc    Get the Driver's Live Manifest
 // @route   GET /api/transport/manifest
 // @access  Private (Driver)
@@ -78,20 +91,61 @@ const getDriverManifest = async (req, res) => {
     }
 };
 
-// @desc    Update Trip Status (Start/Stop)
+// @desc    Update Trip Status (Start/Stop) & Calculate Route Pins
 // @route   PUT /api/transport/status
 // @access  Private (Driver)
 const updateTripStatus = async (req, res) => {
     try {
-        const { status } = req.body;
+        const { status, lat, lng } = req.body; // 🌟 Frontend will now send lat/lng!
         
-        // SMART RESET: If completing the trip, reset all students so it's ready for tomorrow!
-        let updateQuery = { status };
-        if (status === 'completed') {
-            updateQuery['$set'] = { "students.$[].isBoarded": false, "students.$[].boardedAt": null };
+        // 1. Find the transport document so we can read the students
+        let transport = await Transport.findOne({ driverId: req.user._id })
+            .populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
+        
+        if (!transport) return res.status(404).json({ message: "Transport not found" });
+
+        let updateQuery = { $set: { status: status } };
+        
+        // 🌟 2. IF STARTING TRIP: Calculate Start & End Pins
+        if (status === 'in_transit' && lat && lng) {
+            updateQuery.$set.tripStartLocation = { lat, lng };
+            
+            // Loop through all students to find the farthest one!
+            let maxDistance = 0;
+            let farthestLocation = null;
+            
+            transport.students.forEach(studentObj => {
+                const student = studentObj.studentId;
+                // Only calculate if the student has a confirmed GPS pin on their profile
+                if (student && student.pickupLocation && student.pickupLocation.lat) {
+                    const dist = getDistanceMeters(lat, lng, student.pickupLocation.lat, student.pickupLocation.lng);
+                    if (dist > maxDistance) {
+                        maxDistance = dist;
+                        farthestLocation = { lat: student.pickupLocation.lat, lng: student.pickupLocation.lng };
+                    }
+                }
+            });
+            
+            // Save the farthest student's house as the End Pin
+            if (farthestLocation) {
+                updateQuery.$set.tripEndLocation = farthestLocation;
+                updateQuery.$set.tripTotalDistance = Math.round(maxDistance);
+            }
         }
 
-        const transport = await Transport.findOneAndUpdate(
+        // 🌟 3. IF COMPLETING TRIP: Reset everything for tomorrow!
+        if (status === 'completed') {
+            updateQuery.$set = { 
+                ...updateQuery.$set, 
+                "students.$[].isBoarded": false, 
+                "students.$[].boardedAt": null,
+                tripStartLocation: null,
+                tripEndLocation: null,
+                tripTotalDistance: 0
+            };
+        }
+
+        transport = await Transport.findOneAndUpdate(
             { driverId: req.user._id },
             updateQuery,
             { new: true }
@@ -99,6 +153,7 @@ const updateTripStatus = async (req, res) => {
 
         res.json(transport);
     } catch (error) {
+        console.error("Status Update Error:", error);
         res.status(500).json({ message: "Server Error" });
     }
 };
@@ -129,4 +184,4 @@ const boardStudent = async (req, res) => {
     }
 };
 
-module.exports = { getDriverManifest, updateTripStatus, boardStudent };
+module.exports = { getDriverManifest, updateTripStatus, boardStudent, getDistanceMeters};

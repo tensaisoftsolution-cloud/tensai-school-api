@@ -4,19 +4,19 @@ const transportSchema = mongoose.Schema({
     schoolId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     
     // 🚌 BUS DETAILS
-    routeName: { type: String, required: true }, // e.g., "Route A - North City"
+    routeName: { type: String, required: true }, 
     busPlate: { type: String, required: true },
     capacity: { type: Number, default: 30 },
     
     // 👨‍✈️ THE DRIVER
     driverId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     
-    // 🎒 THE PASSENGERS (Students assigned to this bus)
+    // 🎒 THE PASSENGERS
     students: [{ 
         studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-        pickupOrder: { type: Number, default: 0 }, // Sorts the list for the driver
-        isBoarded: { type: Boolean, default: false }, // 🌟 NEW: Check-in status!
-        boardedAt: { type: Date }                     // 🌟 NEW: Exact time they boarded
+        pickupOrder: { type: Number, default: 0 }, 
+        isBoarded: { type: Boolean, default: false }, 
+        boardedAt: { type: Date }                     
     }],
     
     // 📍 REAL-TIME TRACKING ENGINE
@@ -24,9 +24,20 @@ const transportSchema = mongoose.Schema({
     currentLocation: { 
         lat: { type: Number }, 
         lng: { type: Number },
-        speed: { type: Number } // Optional: track how fast they are driving!
+        speed: { type: Number } 
     },
-    lastUpdated: { type: Date }
+    lastUpdated: { type: Date },
+
+    // 🌟 NEW: THE ROUTE ENGINE PINS
+    tripStartLocation: { 
+        lat: { type: Number }, 
+        lng: { type: Number } 
+    },
+    tripEndLocation: { 
+        lat: { type: Number }, 
+        lng: { type: Number } 
+    },
+    tripTotalDistance: { type: Number } // Saves the distance in meters!
     
 }, { timestamps: true });
 
