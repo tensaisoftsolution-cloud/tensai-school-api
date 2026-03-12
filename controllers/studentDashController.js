@@ -4,8 +4,8 @@ const Notification = require('../models/Notification');
 let Homework, Schedule, TransportManifest;
 try { Homework = require('../models/Homework'); } catch (e) {}
 try { Schedule = require('../models/Schedule'); } catch (e) {}
-// 🌟 Added the Manifest model for the Scanner
-try { TransportManifest = require('../models/TransportManifest'); } catch (e) {} 
+
+const TransportManifest = require('../models/Transport'); 
 
 // @desc    Get Student Dashboard Stats
 const getStudentDashboard = async (req, res) => {
