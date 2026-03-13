@@ -108,55 +108,60 @@ io.on("connection", (socket) => {
 
     // 4. Student is approaching the bus stop - send push notification to parent
 
-socket.on("student_approaching", async (data) => {
-    try {
-        const { schoolId, studentId, distance, eta } = data;
-        
-        // 1. Find the student and their parent's email
-        const User = require('./models/User'); // Adjust path if needed
-        const student = await User.findById(studentId);
-        
-        if (student && student.parentEmail) {
-            // 2. Find the parent to get their FCM Token
-            const parent = await User.findOne({ email: student.parentEmail });
-            
-            if (parent && parent.fcmToken) {
-                const messageTitle = "Bus Approaching! 🚌";
-                const messageBody = `The bus is approximately ${eta} minutes away from ${student.name}'s stop.`;
-                
-                // 3. 🌟 SEND THE ACTUAL FIREBASE PUSH NOTIFICATION
-                // (Make sure you have firebase-admin initialized in your backend)
-                const admin = require('firebase-admin');
+// 🌟 HELPER FUNCTION: Sends to both Parent AND Student using the Siren Channel!
+    const sendBusPushNotification = async (studentId, schoolId, title, body) => {
+        try {
+            const User = require('./models/User');
+            const Notification = require('./models/Notification');
+            const admin = require('firebase-admin');
+
+            const student = await User.findById(studentId);
+            if (!student) return;
+
+            const tokensToAlert = [];
+
+            // 1. Get Student's Token
+            if (student.fcmToken) tokensToAlert.push({ token: student.fcmToken, email: student.email });
+
+            // 2. Get Parent's Token
+            if (student.parentEmail) {
+                const parent = await User.findOne({ email: student.parentEmail });
+                if (parent && parent.fcmToken) tokensToAlert.push({ token: parent.fcmToken, email: parent.email });
+            }
+
+            // 3. Blast the notification to everyone on the EMERGENCY channel!
+            for (const target of tokensToAlert) {
                 await admin.messaging().send({
-                    token: parent.fcmToken,
-                    notification: {
-                        title: messageTitle,
-                        body: messageBody
-                    },
+                    token: target.token,
+                    notification: { title, body },
                     android: {
                         notification: {
-                            channelId: 'chat_notifications_v2', // Matches your Capacitor channel!
-                            sound: 'default'
+                            channelId: 'emergency_alerts', // 🚨 TRIGGERS THE SIREN!
+                            sound: 'siren.mp3'
                         }
                     }
                 });
 
-                // 4. Save to Database for the in-app bell icon
-                const Notification = require('./models/Notification');
                 await Notification.create({
-                    title: messageTitle,
-                    message: messageBody,
-                    targetAudience: "specific",
-                    targetEmail: parent.email,
-                    schoolId: schoolId,
-                    type: "alert"
+                    title, message: body, targetAudience: "specific", targetEmail: target.email, schoolId, type: "alert"
                 });
             }
-        }
-    } catch (error) {
-        console.error("Failed to process approaching push notification:", error);
-    }
-   });
+        } catch (error) { console.error("Push Notification Error:", error); }
+    };
+
+    // 📍 EVENT 1: THE APPROACHING ALERT (No more spam!)
+    socket.on("student_approaching", async (data) => {
+        const title = "Bus Approaching! 🚌";
+        const body = `The bus is approximately ${data.eta} minutes away!`;
+        await sendBusPushNotification(data.studentId, data.schoolId, title, body);
+    });
+
+    // 📍 EVENT 2: THE NEW DROP-OFF ALERT
+    socket.on("student_dropped_off", async (data) => {
+        const title = "Drop-off Successful ✅";
+        const body = `${data.studentName} has been safely dropped off the bus.`;
+        await sendBusPushNotification(data.studentId, data.schoolId, title, body);
+    });
 
 });
 
