@@ -149,7 +149,7 @@ io.on("connection", (socket) => {
         } catch (error) { console.error("Push Notification Error:", error); }
     };
 
-   // 🚨 1. THE APPROACHING EVENT
+    // 🚨 1. THE APPROACHING EVENT
     socket.on("student_approaching", async (data) => {
         try {
             const User = require('./models/User');
@@ -176,14 +176,14 @@ io.on("connection", (socket) => {
                 if (parent && parent.fcmToken) tokens.push(parent.fcmToken);
             }
 
-            // 🔥 3. Send Native Push (EXACTLY like emergencyController.js!)
+            // 🔥 3. Send Native Push via Multicast (Using YOUR emergency controller method!)
             if (tokens.length > 0) {
                 const payload = {
                     notification: { title: title, body: message },
                     android: {
                         priority: "high",
                         notification: {
-                            channelId: "emergency_alerts", // 🚨 Uses YOUR Siren Channel!
+                            channelId: "emergency_alerts", // 🚨 Triggers Siren Channel
                             sound: "siren.mp3",
                             icon: "ic_stat_tensai",
                             color: "#FFFFFF",
@@ -194,10 +194,9 @@ io.on("connection", (socket) => {
                     tokens: tokens
                 };
                 await admin.messaging().sendEachForMulticast(payload);
-                console.log("🔥 Bus Approaching Push Sent to phones!");
             }
 
-            // 💻 4. Broadcast Socket to PC
+            // 💻 4. Broadcast Socket to PC / Web View for the Custom Toast!
             io.emit("student_approaching", data);
 
         } catch (err) { console.error("Push Notification Error:", err); }
@@ -230,14 +229,14 @@ io.on("connection", (socket) => {
                 if (parent && parent.fcmToken) tokens.push(parent.fcmToken);
             }
 
-            // 🔥 3. Send Native Push
+            // 🔥 3. Send Native Push (Standard Channel)
             if (tokens.length > 0) {
                 const payload = {
                     notification: { title: title, body: message },
                     android: {
                         priority: "high",
                         notification: {
-                            channelId: "chat_notifications_v2", // Standard channel for drop-offs
+                            channelId: "chat_notifications_v2", // Standard Channel
                             sound: "default",
                             icon: "ic_stat_tensai",
                             color: "#FFFFFF"
@@ -246,10 +245,9 @@ io.on("connection", (socket) => {
                     tokens: tokens
                 };
                 await admin.messaging().sendEachForMulticast(payload);
-                console.log("✅ Drop-off Push Sent to phones!");
             }
 
-            // 💻 4. Broadcast Socket to PC
+            // 💻 4. Broadcast Socket to PC / Web View
             io.emit("student_dropped_off", data);
 
         } catch (err) { console.error("Push Notification Error:", err); }
