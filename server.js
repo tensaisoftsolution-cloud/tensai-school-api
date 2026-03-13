@@ -151,62 +151,92 @@ io.on("connection", (socket) => {
 
     // 🚨 1. THE APPROACHING EVENT
     socket.on("student_approaching", async (data) => {
-        io.emit("student_approaching", data); // 🌟 Wakes up the PC/Phone Popup!
+        // 💻 1. Emit to PC Sockets instantly
+        io.emit("student_approaching", data); 
 
         try {
-            // 🌟 Save to MongoDB so it shows in the Bell Icon!
             const User = require('./models/User');
             const Notification = require('./models/Notification');
-            
+            const admin = require('firebase-admin'); // 🌟 THE NATIVE PUSH ENGINE IS BACK
+
             const student = await User.findById(data.studentId);
-            if (student) {
-                // Add to Student's Bell Menu
-                await Notification.create({
-                    title: "Bus Approaching! 🚌",
-                    message: `Your bus is approximately ${data.eta} minutes away!`,
-                    targetAudience: "specific", targetEmail: student.email, schoolId: data.schoolId, type: "alert"
-                });
-                
-                // Add to Parent's Bell Menu
-                if (student.parentEmail) {
-                    await Notification.create({
-                        title: "Bus Approaching! 🚌",
-                        message: `${student.name}'s bus is approximately ${data.eta} minutes away!`,
-                        targetAudience: "specific", targetEmail: student.parentEmail, schoolId: data.schoolId, type: "alert"
-                    });
-                }
+            if (!student) return;
+
+            const title = data.tripDirection === 'to_school' ? "🚌 Pickup Arriving!" : "🚌 Drop-off Arriving!";
+            const body = `${student.name}'s bus is approximately ${data.eta} minutes away!`;
+
+            // 🔔 2. Save to In-App Bell Menu
+            await Notification.create({ title, message: body, targetAudience: "specific", targetEmail: student.email, schoolId: data.schoolId, type: "alert" });
+            if (student.parentEmail) {
+                await Notification.create({ title, message: body, targetAudience: "specific", targetEmail: student.parentEmail, schoolId: data.schoolId, type: "alert" });
             }
-        } catch (err) { console.error("Notification Save Error:", err); }
+
+            // 📱 3. SEND NATIVE FIREBASE PUSH NOTIFICATION (WITH SIREN)
+            const tokensToAlert = [];
+            if (student.fcmToken) tokensToAlert.push(student.fcmToken);
+            if (student.parentEmail) {
+                const parent = await User.findOne({ email: student.parentEmail });
+                if (parent && parent.fcmToken) tokensToAlert.push(parent.fcmToken);
+            }
+
+            for (const token of tokensToAlert) {
+                await admin.messaging().send({
+                    token: token,
+                    notification: { title, body },
+                    android: { 
+                        notification: { 
+                            channelId: 'emergency_alerts', // 🚨 USES YOUR SIREN CHANNEL!
+                            sound: 'siren.mp3' 
+                        } 
+                    }
+                });
+            }
+        } catch (err) { console.error("Push Notification Error:", err); }
     });
 
     // ✅ 2. THE DROP-OFF EVENT
     socket.on("student_dropped_off", async (data) => {
-        io.emit("student_dropped_off", data); // 🌟 Wakes up the PC/Phone Popup!
+        // 💻 1. Emit to PC Sockets instantly
+        io.emit("student_dropped_off", data); 
 
         try {
-            // 🌟 Save to MongoDB so it shows in the Bell Icon!
             const User = require('./models/User');
             const Notification = require('./models/Notification');
-            
+            const admin = require('firebase-admin'); // 🌟 THE NATIVE PUSH ENGINE IS BACK
+
             const student = await User.findById(data.studentId);
-            if (student) {
-                // Add to Student's Bell Menu
-                await Notification.create({
-                    title: "Drop-off Successful ✅", 
-                    message: `You have been safely dropped off.`,
-                    targetAudience: "specific", targetEmail: student.email, schoolId: data.schoolId, type: "alert"
-                });
-                
-                // Add to Parent's Bell Menu
-                if (student.parentEmail) {
-                    await Notification.create({
-                        title: "Drop-off Successful ✅", 
-                        message: `${student.name} has been safely dropped off.`,
-                        targetAudience: "specific", targetEmail: student.parentEmail, schoolId: data.schoolId, type: "alert"
-                    });
-                }
+            if (!student) return;
+
+            const title = "Drop-off Successful ✅";
+            const body = `${student.name} has been safely dropped off.`;
+
+            // 🔔 2. Save to In-App Bell Menu
+            await Notification.create({ title, message: body, targetAudience: "specific", targetEmail: student.email, schoolId: data.schoolId, type: "alert" });
+            if (student.parentEmail) {
+                await Notification.create({ title, message: body, targetAudience: "specific", targetEmail: student.parentEmail, schoolId: data.schoolId, type: "alert" });
             }
-        } catch (err) { console.error("Notification Save Error:", err); }
+
+            // 📱 3. SEND NATIVE FIREBASE PUSH NOTIFICATION
+            const tokensToAlert = [];
+            if (student.fcmToken) tokensToAlert.push(student.fcmToken);
+            if (student.parentEmail) {
+                const parent = await User.findOne({ email: student.parentEmail });
+                if (parent && parent.fcmToken) tokensToAlert.push(parent.fcmToken);
+            }
+
+            for (const token of tokensToAlert) {
+                await admin.messaging().send({
+                    token: token,
+                    notification: { title, body },
+                    android: { 
+                        notification: { 
+                            channelId: 'chat_notifications_v2', // Standard channel for drop-offs
+                            sound: 'default' 
+                        } 
+                    }
+                });
+            }
+        } catch (err) { console.error("Push Notification Error:", err); }
     });
 
 });
