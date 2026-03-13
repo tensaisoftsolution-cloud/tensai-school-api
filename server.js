@@ -108,8 +108,8 @@ io.on("connection", (socket) => {
 
     // 4. Student is approaching the bus stop - send push notification to parent
 
-// 🌟 HELPER FUNCTION: Sends to both Parent AND Student using the Siren Channel!
-    const sendBusPushNotification = async (studentId, schoolId, title, body) => {
+// 🌟 THE MASTER HELPER FUNCTION: Sends to Student, Parent, AND Driver!
+    const sendBusPushNotification = async (studentId, schoolId, driverId, title, body, channelType) => {
         try {
             const User = require('./models/User');
             const Notification = require('./models/Notification');
@@ -118,50 +118,70 @@ io.on("connection", (socket) => {
             const student = await User.findById(studentId);
             if (!student) return;
 
-            // We will separate tokens (for phones) and emails (for the in-app Bell icon)
             const tokensToAlert = [];
             const emailsToNotify = [];
 
-            // 1. Get Student's Token & Email
+            // 1. Add Student
             if (student.fcmToken) tokensToAlert.push(student.fcmToken);
             if (student.email) emailsToNotify.push(student.email);
 
-            // 2. 🌟 THE PURE LOGIC FIX: Find Parents by Student ID!
-            // This completely ignores the blind email string and checks the real database relationship.
+            // 2. Add Parents (Pure database logic)
             const parents = await User.find({ role: 'parent', children: studentId });
-
             for (const parent of parents) {
                 if (parent.fcmToken) tokensToAlert.push(parent.fcmToken);
                 if (parent.email) emailsToNotify.push(parent.email);
             }
 
-            // 3. Save to MongoDB Notifications (The Bell Icon)
-            for (const email of emailsToNotify) {
+            // 3. Add Driver (We love drivers! 🚌)
+            if (driverId) {
+                const driver = await User.findById(driverId);
+                if (driver) {
+                    if (driver.fcmToken) tokensToAlert.push(driver.fcmToken);
+                    if (driver.email) emailsToNotify.push(driver.email);
+                }
+            }
+
+            // Clean arrays to avoid duplicates
+            const uniqueEmails = [...new Set(emailsToNotify.filter(Boolean))];
+            const uniqueTokens = [...new Set(tokensToAlert.filter(Boolean))];
+
+            // 4. Save to MongoDB (The Bell Icon) for everyone
+            for (const email of uniqueEmails) {
                 await Notification.create({
-                    title, message: body, targetAudience: "specific", targetEmail: email, schoolId, type: "alert"
+                    title, 
+                    message: body, 
+                    targetAudience: "specific", 
+                    targetEmail: email, 
+                    schoolId, 
+                    type: "alert"
                 });
             }
 
-            // 4. 🔥 Blast the Push Notification using your Emergency Multicast format!
-            if (tokensToAlert.length > 0) {
+            // 5. 🔥 Native Firebase Multicast (NO REDUNDANCY!)
+            if (uniqueTokens.length > 0) {
+                const isEmergency = channelType === 'emergency';
+                
                 const payload = {
                     notification: { title: title, body: body },
                     android: {
                         priority: "high",
                         notification: {
-                            channelId: "emergency_alerts", // 🚨 TRIGGERS THE SIREN!
-                            sound: "siren.mp3",
+                            channelId: isEmergency ? "emergency_alerts" : "chat_notifications_v2",
+                            sound: isEmergency ? "siren.mp3" : "default",
                             icon: "ic_stat_tensai",
                             color: "#FFFFFF",
-                            defaultVibrateTimings: false,
-                            vibrateTimingsMillis: [0, 500, 200, 500]
+                            // Only add vibration if it's the emergency siren
+                            ...(isEmergency && {
+                                defaultVibrateTimings: false,
+                                vibrateTimingsMillis: [0, 500, 200, 500]
+                            })
                         }
                     },
-                    tokens: tokensToAlert // Multicast takes the array of tokens perfectly!
+                    tokens: uniqueTokens
                 };
 
                 await admin.messaging().sendEachForMulticast(payload);
-                console.log(`🔥 Bus Push Sent to ${tokensToAlert.length} devices (Student + Parents)!`);
+                console.log(`🔥 Sent Push to ${uniqueTokens.length} devices! (Channel: ${channelType})`);
             }
 
         } catch (error) { 
@@ -171,106 +191,24 @@ io.on("connection", (socket) => {
 
     // 🚨 1. THE APPROACHING EVENT
     socket.on("student_approaching", async (data) => {
-        try {
-            const User = require('./models/User');
-            const Notification = require('./models/Notification');
-            const admin = require('firebase-admin');
-
-            const student = await User.findById(data.studentId);
-            if (!student) return;
-
-            const title = data.tripDirection === 'to_school' ? "🚌 Pickup Arriving!" : "🚌 Drop-off Arriving!";
-            const message = `${student.name}'s bus is approximately ${data.eta} minutes away!`;
-
-            // 🔔 1. Save to Database for In-App Notifications
-            await Notification.create({ title, message: message, targetAudience: "specific", targetEmail: student.email, schoolId: data.schoolId, type: "alert" });
-            if (student.parentEmail) {
-                await Notification.create({ title, message: message, targetAudience: "specific", targetEmail: student.parentEmail, schoolId: data.schoolId, type: "alert" });
-            }
-
-            // 📱 2. Gather Firebase Tokens
-            let tokens = [];
-            if (student.fcmToken) tokens.push(student.fcmToken);
-            if (student.parentEmail) {
-                const parent = await User.findOne({ email: student.parentEmail });
-                if (parent && parent.fcmToken) tokens.push(parent.fcmToken);
-            }
-
-            // 🔥 3. Send Native Push via Multicast (Using YOUR emergency controller method!)
-            if (tokens.length > 0) {
-                const payload = {
-                    notification: { title: title, body: message },
-                    android: {
-                        priority: "high",
-                        notification: {
-                            channelId: "emergency_alerts", // 🚨 Triggers Siren Channel
-                            sound: "siren.mp3",
-                            icon: "ic_stat_tensai",
-                            color: "#FFFFFF",
-                            defaultVibrateTimings: false,
-                            vibrateTimingsMillis: [0, 500, 200, 500]
-                        }
-                    },
-                    tokens: tokens
-                };
-                await admin.messaging().sendEachForMulticast(payload);
-            }
-
-            // 💻 4. Broadcast Socket to PC / Web View for the Custom Toast!
-            io.emit("student_approaching", data);
-
-        } catch (err) { console.error("Push Notification Error:", err); }
+        io.emit("student_approaching", data); // Wake up PC
+        
+        const title = data.tripDirection === 'to_school' ? "🚌 Pickup Arriving!" : "🚌 Drop-off Arriving!";
+        const body = `${data.studentName}'s bus is approximately ${data.eta} minutes away!`;
+        
+        // Calls the Master Function (Emergency Channel)
+        await sendBusPushNotification(data.studentId, data.schoolId, data.driverId, title, body, 'emergency');
     });
 
     // ✅ 2. THE DROP-OFF EVENT
     socket.on("student_dropped_off", async (data) => {
-        try {
-            const User = require('./models/User');
-            const Notification = require('./models/Notification');
-            const admin = require('firebase-admin');
-
-            const student = await User.findById(data.studentId);
-            if (!student) return;
-
-            const title = "Drop-off Successful ✅";
-            const message = `${student.name} has been safely dropped off.`;
-
-            // 🔔 1. Save to Database
-            await Notification.create({ title, message: message, targetAudience: "specific", targetEmail: student.email, schoolId: data.schoolId, type: "alert" });
-            if (student.parentEmail) {
-                await Notification.create({ title, message: message, targetAudience: "specific", targetEmail: student.parentEmail, schoolId: data.schoolId, type: "alert" });
-            }
-
-            // 📱 2. Gather Firebase Tokens
-            let tokens = [];
-            if (student.fcmToken) tokens.push(student.fcmToken);
-            if (student.parentEmail) {
-                const parent = await User.findOne({ email: student.parentEmail });
-                if (parent && parent.fcmToken) tokens.push(parent.fcmToken);
-            }
-
-            // 🔥 3. Send Native Push (Standard Channel)
-            if (tokens.length > 0) {
-                const payload = {
-                    notification: { title: title, body: message },
-                    android: {
-                        priority: "high",
-                        notification: {
-                            channelId: "chat_notifications_v2", // Standard Channel
-                            sound: "siren.mp3",
-                            icon: "ic_stat_tensai",
-                            color: "#FFFFFF"
-                        }
-                    },
-                    tokens: tokens
-                };
-                await admin.messaging().sendEachForMulticast(payload);
-            }
-
-            // 💻 4. Broadcast Socket to PC / Web View
-            io.emit("student_dropped_off", data);
-
-        } catch (err) { console.error("Push Notification Error:", err); }
+        io.emit("student_dropped_off", data); // Wake up PC
+        
+        const title = "Drop-off Successful ✅";
+        const body = `${data.studentName} has been safely dropped off.`;
+        
+        // Calls the Master Function (Standard Channel)
+        await sendBusPushNotification(data.studentId, data.schoolId, data.driverId, title, body, 'standard');
     });
 
 });
