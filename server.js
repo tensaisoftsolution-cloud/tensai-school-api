@@ -149,24 +149,64 @@ io.on("connection", (socket) => {
         } catch (error) { console.error("Push Notification Error:", error); }
     };
 
-    // 📍 EVENT 1: THE APPROACHING ALERT (No more spam!)
+    // 🚨 1. THE APPROACHING EVENT
     socket.on("student_approaching", async (data) => {
-        // 🌟 THIS IS THE LINE THAT WAKES UP THE PC!
-        io.emit("student_approaching", data);
-        
-        const title = "Bus Approaching! 🚌";
-        const body = `The bus is approximately ${data.eta} minutes away!`;
-        await sendBusPushNotification(data.studentId, data.schoolId, title, body);
+        io.emit("student_approaching", data); // 🌟 Wakes up the PC/Phone Popup!
+
+        try {
+            // 🌟 Save to MongoDB so it shows in the Bell Icon!
+            const User = require('./models/User');
+            const Notification = require('./models/Notification');
+            
+            const student = await User.findById(data.studentId);
+            if (student) {
+                // Add to Student's Bell Menu
+                await Notification.create({
+                    title: "Bus Approaching! 🚌",
+                    message: `Your bus is approximately ${data.eta} minutes away!`,
+                    targetAudience: "specific", targetEmail: student.email, schoolId: data.schoolId, type: "alert"
+                });
+                
+                // Add to Parent's Bell Menu
+                if (student.parentEmail) {
+                    await Notification.create({
+                        title: "Bus Approaching! 🚌",
+                        message: `${student.name}'s bus is approximately ${data.eta} minutes away!`,
+                        targetAudience: "specific", targetEmail: student.parentEmail, schoolId: data.schoolId, type: "alert"
+                    });
+                }
+            }
+        } catch (err) { console.error("Notification Save Error:", err); }
     });
 
-    // 📍 EVENT 2: THE NEW DROP-OFF ALERT
+    // ✅ 2. THE DROP-OFF EVENT
     socket.on("student_dropped_off", async (data) => {
-        // 🌟 THIS IS THE LINE THAT WAKES UP THE PC!
-        io.emit("student_dropped_off", data);
+        io.emit("student_dropped_off", data); // 🌟 Wakes up the PC/Phone Popup!
 
-        const title = "Drop-off Successful ✅";
-        const body = `${data.studentName} has been safely dropped off the bus.`;
-        await sendBusPushNotification(data.studentId, data.schoolId, title, body);
+        try {
+            // 🌟 Save to MongoDB so it shows in the Bell Icon!
+            const User = require('./models/User');
+            const Notification = require('./models/Notification');
+            
+            const student = await User.findById(data.studentId);
+            if (student) {
+                // Add to Student's Bell Menu
+                await Notification.create({
+                    title: "Drop-off Successful ✅", 
+                    message: `You have been safely dropped off.`,
+                    targetAudience: "specific", targetEmail: student.email, schoolId: data.schoolId, type: "alert"
+                });
+                
+                // Add to Parent's Bell Menu
+                if (student.parentEmail) {
+                    await Notification.create({
+                        title: "Drop-off Successful ✅", 
+                        message: `${student.name} has been safely dropped off.`,
+                        targetAudience: "specific", targetEmail: student.parentEmail, schoolId: data.schoolId, type: "alert"
+                    });
+                }
+            }
+        } catch (err) { console.error("Notification Save Error:", err); }
     });
 
 });
