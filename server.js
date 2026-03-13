@@ -118,35 +118,55 @@ io.on("connection", (socket) => {
             const student = await User.findById(studentId);
             if (!student) return;
 
+            // We will separate tokens (for phones) and emails (for the in-app Bell icon)
             const tokensToAlert = [];
+            const emailsToNotify = [];
 
-            // 1. Get Student's Token
-            if (student.fcmToken) tokensToAlert.push({ token: student.fcmToken, email: student.email });
+            // 1. Get Student's Token & Email
+            if (student.fcmToken) tokensToAlert.push(student.fcmToken);
+            if (student.email) emailsToNotify.push(student.email);
 
-            // 2. Get Parent's Token
-            if (student.parentEmail) {
-                const parent = await User.findOne({ email: student.parentEmail });
-                if (parent && parent.fcmToken) tokensToAlert.push({ token: parent.fcmToken, email: parent.email });
+            // 2. 🌟 THE PURE LOGIC FIX: Find Parents by Student ID!
+            // This completely ignores the blind email string and checks the real database relationship.
+            const parents = await User.find({ role: 'parent', children: studentId });
+
+            for (const parent of parents) {
+                if (parent.fcmToken) tokensToAlert.push(parent.fcmToken);
+                if (parent.email) emailsToNotify.push(parent.email);
             }
 
-            // 3. Blast the notification to everyone on the EMERGENCY channel!
-            for (const target of tokensToAlert) {
-                await admin.messaging().send({
-                    token: target.token,
-                    notification: { title, body },
-                    android: {
-                        notification: {
-                            channelId: 'emergency_alerts', // 🚨 TRIGGERS THE SIREN!
-                            sound: 'siren.mp3'
-                        }
-                    }
-                });
-
+            // 3. Save to MongoDB Notifications (The Bell Icon)
+            for (const email of emailsToNotify) {
                 await Notification.create({
-                    title, message: body, targetAudience: "specific", targetEmail: target.email, schoolId, type: "alert"
+                    title, message: body, targetAudience: "specific", targetEmail: email, schoolId, type: "alert"
                 });
             }
-        } catch (error) { console.error("Push Notification Error:", error); }
+
+            // 4. 🔥 Blast the Push Notification using your Emergency Multicast format!
+            if (tokensToAlert.length > 0) {
+                const payload = {
+                    notification: { title: title, body: body },
+                    android: {
+                        priority: "high",
+                        notification: {
+                            channelId: "emergency_alerts", // 🚨 TRIGGERS THE SIREN!
+                            sound: "siren.mp3",
+                            icon: "ic_stat_tensai",
+                            color: "#FFFFFF",
+                            defaultVibrateTimings: false,
+                            vibrateTimingsMillis: [0, 500, 200, 500]
+                        }
+                    },
+                    tokens: tokensToAlert // Multicast takes the array of tokens perfectly!
+                };
+
+                await admin.messaging().sendEachForMulticast(payload);
+                console.log(`🔥 Bus Push Sent to ${tokensToAlert.length} devices (Student + Parents)!`);
+            }
+
+        } catch (error) { 
+            console.error("Push Notification Error:", error); 
+        }
     };
 
     // 🚨 1. THE APPROACHING EVENT
