@@ -151,6 +151,9 @@ io.on("connection", (socket) => {
 
     // 📍 EVENT 1: THE APPROACHING ALERT (No more spam!)
     socket.on("student_approaching", async (data) => {
+        // 🌟 THIS IS THE LINE THAT WAKES UP THE PC!
+        io.emit("student_approaching", data);
+        
         const title = "Bus Approaching! 🚌";
         const body = `The bus is approximately ${data.eta} minutes away!`;
         await sendBusPushNotification(data.studentId, data.schoolId, title, body);
@@ -158,6 +161,9 @@ io.on("connection", (socket) => {
 
     // 📍 EVENT 2: THE NEW DROP-OFF ALERT
     socket.on("student_dropped_off", async (data) => {
+        // 🌟 THIS IS THE LINE THAT WAKES UP THE PC!
+        io.emit("student_dropped_off", data);
+
         const title = "Drop-off Successful ✅";
         const body = `${data.studentName} has been safely dropped off the bus.`;
         await sendBusPushNotification(data.studentId, data.schoolId, title, body);
