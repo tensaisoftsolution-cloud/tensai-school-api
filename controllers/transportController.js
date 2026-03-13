@@ -109,7 +109,7 @@ const updateTripStatus = async (req, res) => {
         // 🌟 IF STARTING TRIP: Save Direction & Calculate Pins
         if (status === 'in_transit' && lat && lng) {
             updateQuery.$set.tripStartLocation = { lat, lng };
-            updateQuery.$set.tripDirection = tripDirection || 'to_home'; // Save Morning/Afternoon
+            updateQuery.$set.tripDirection = tripDirection || 'to_home'; 
             
             let maxDistance = 0;
             let farthestLocation = null;
