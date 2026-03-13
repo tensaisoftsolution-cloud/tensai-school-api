@@ -189,26 +189,113 @@ io.on("connection", (socket) => {
         }
     };
 
-    // 🚨 1. THE APPROACHING EVENT
+  // 🚨 1. THE APPROACHING EVENT
     socket.on("student_approaching", async (data) => {
-        io.emit("student_approaching", data); // Wake up PC
-        
-        const title = data.tripDirection === 'to_school' ? "🚌 Pickup Arriving!" : "🚌 Drop-off Arriving!";
-        const body = `${data.studentName}'s bus is approximately ${data.eta} minutes away!`;
-        
-        // Calls the Master Function (Emergency Channel)
-        await sendBusPushNotification(data.studentId, data.schoolId, data.driverId, title, body, 'emergency');
+        try {
+            const User = require('./models/User');
+            const Notification = require('./models/Notification');
+            const admin = require('firebase-admin');
+
+            const student = await User.findById(data.studentId);
+            if (!student) return;
+
+            const title = data.tripDirection === 'to_school' ? "🚌 Pickup Arriving!" : "🚌 Drop-off Arriving!";
+            const message = `${student.name}'s bus is approximately ${data.eta} minutes away!`;
+
+            // 📱 Gather Firebase Tokens Safely
+            let tokens = [];
+            
+            // 1. Add Student
+            if (student.fcmToken) tokens.push(student.fcmToken);
+
+            // 2. Add Parent (Case-Insensitive Array Match!)
+            if (student.parentEmail) {
+                const parents = await User.find({ email: new RegExp('^' + student.parentEmail + '$', 'i') });
+                parents.forEach(p => { if (p.fcmToken) tokens.push(p.fcmToken); });
+            }
+
+            // 3. Add Driver (Using the ID we are about to add to the dashboard!)
+            if (data.driverId) {
+                const driver = await User.findById(data.driverId);
+                if (driver && driver.fcmToken) tokens.push(driver.fcmToken);
+            }
+
+            // Remove duplicates
+            tokens = [...new Set(tokens.filter(Boolean))];
+
+            // 🔥 Send Native Push via Multicast
+            if (tokens.length > 0) {
+                const payload = {
+                    notification: { title: title, body: message },
+                    android: {
+                        priority: "high",
+                        notification: {
+                            channelId: "emergency_alerts", // 🚨 Siren Channel
+                            sound: "siren.mp3",
+                            icon: "ic_stat_tensai",
+                            color: "#FFFFFF",
+                            defaultVibrateTimings: false,
+                            vibrateTimingsMillis: [0, 500, 200, 500]
+                        }
+                    },
+                    tokens: tokens
+                };
+                await admin.messaging().sendEachForMulticast(payload);
+            }
+
+            io.emit("student_approaching", data);
+
+        } catch (err) { console.error("Push Error:", err); }
     });
 
     // ✅ 2. THE DROP-OFF EVENT
     socket.on("student_dropped_off", async (data) => {
-        io.emit("student_dropped_off", data); // Wake up PC
-        
-        const title = "Drop-off Successful ✅";
-        const body = `${data.studentName} has been safely dropped off.`;
-        
-        // Calls the Master Function (Standard Channel)
-        await sendBusPushNotification(data.studentId, data.schoolId, data.driverId, title, body, 'standard');
+        try {
+            const User = require('./models/User');
+            const Notification = require('./models/Notification');
+            const admin = require('firebase-admin');
+
+            const student = await User.findById(data.studentId);
+            if (!student) return;
+
+            const title = "Drop-off Successful ✅";
+            const message = `${student.name} has been safely dropped off.`;
+
+            let tokens = [];
+            if (student.fcmToken) tokens.push(student.fcmToken);
+
+            if (student.parentEmail) {
+                const parents = await User.find({ email: new RegExp('^' + student.parentEmail + '$', 'i') });
+                parents.forEach(p => { if (p.fcmToken) tokens.push(p.fcmToken); });
+            }
+
+            if (data.driverId) {
+                const driver = await User.findById(data.driverId);
+                if (driver && driver.fcmToken) tokens.push(driver.fcmToken);
+            }
+
+            tokens = [...new Set(tokens.filter(Boolean))];
+
+            if (tokens.length > 0) {
+                const payload = {
+                    notification: { title: title, body: message },
+                    android: {
+                        priority: "high",
+                        notification: {
+                            channelId: "chat_notifications_v2", // Standard channel
+                            sound: "default",
+                            icon: "ic_stat_tensai",
+                            color: "#FFFFFF"
+                        }
+                    },
+                    tokens: tokens
+                };
+                await admin.messaging().sendEachForMulticast(payload);
+            }
+
+            io.emit("student_dropped_off", data);
+
+        } catch (err) { console.error("Push Error:", err); }
     });
 
 });
