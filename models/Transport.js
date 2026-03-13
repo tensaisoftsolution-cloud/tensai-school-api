@@ -21,6 +21,10 @@ const transportSchema = mongoose.Schema({
     
     // 📍 REAL-TIME TRACKING ENGINE
     status: { type: String, enum: ['idle', 'in_transit', 'completed', 'maintenance'], default: 'idle' },
+    
+    // 🌟 NEW: MORNING VS AFTERNOON
+    tripDirection: { type: String, enum: ['to_school', 'to_home'], default: 'to_home' },
+
     currentLocation: { 
         lat: { type: Number }, 
         lng: { type: Number },
@@ -28,16 +32,10 @@ const transportSchema = mongoose.Schema({
     },
     lastUpdated: { type: Date },
 
-    // 🌟 NEW: THE ROUTE ENGINE PINS
-    tripStartLocation: { 
-        lat: { type: Number }, 
-        lng: { type: Number } 
-    },
-    tripEndLocation: { 
-        lat: { type: Number }, 
-        lng: { type: Number } 
-    },
-    tripTotalDistance: { type: Number } // Saves the distance in meters!
+    // 🌟 THE ROUTE ENGINE PINS
+    tripStartLocation: { lat: { type: Number }, lng: { type: Number } },
+    tripEndLocation: { lat: { type: Number }, lng: { type: Number } },
+    tripTotalDistance: { type: Number } 
     
 }, { timestamps: true });
 

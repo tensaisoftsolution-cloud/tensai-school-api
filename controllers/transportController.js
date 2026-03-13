@@ -96,9 +96,9 @@ const getDriverManifest = async (req, res) => {
 // @access  Private (Driver)
 const updateTripStatus = async (req, res) => {
     try {
-        const { status, lat, lng } = req.body; // 🌟 Frontend will now send lat/lng!
+        // 🌟 CAUGHT THE TRIP DIRECTION FROM FRONTEND
+        const { status, lat, lng, tripDirection } = req.body; 
         
-        // 1. Find the transport document so we can read the students
         let transport = await Transport.findOne({ driverId: req.user._id })
             .populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
         
@@ -106,17 +106,16 @@ const updateTripStatus = async (req, res) => {
 
         let updateQuery = { $set: { status: status } };
         
-        // 🌟 2. IF STARTING TRIP: Calculate Start & End Pins
+        // 🌟 IF STARTING TRIP: Save Direction & Calculate Pins
         if (status === 'in_transit' && lat && lng) {
             updateQuery.$set.tripStartLocation = { lat, lng };
+            updateQuery.$set.tripDirection = tripDirection || 'to_home'; // Save Morning/Afternoon
             
-            // Loop through all students to find the farthest one!
             let maxDistance = 0;
             let farthestLocation = null;
             
             transport.students.forEach(studentObj => {
                 const student = studentObj.studentId;
-                // Only calculate if the student has a confirmed GPS pin on their profile
                 if (student && student.pickupLocation && student.pickupLocation.lat) {
                     const dist = getDistanceMeters(lat, lng, student.pickupLocation.lat, student.pickupLocation.lng);
                     if (dist > maxDistance) {
@@ -126,14 +125,13 @@ const updateTripStatus = async (req, res) => {
                 }
             });
             
-            // Save the farthest student's house as the End Pin
             if (farthestLocation) {
                 updateQuery.$set.tripEndLocation = farthestLocation;
                 updateQuery.$set.tripTotalDistance = Math.round(maxDistance);
             }
         }
 
-        // 🌟 3. IF COMPLETING TRIP: Reset everything for tomorrow!
+        // 🌟 IF COMPLETING TRIP: Reset everything
         if (status === 'completed') {
             updateQuery.$set = { 
                 ...updateQuery.$set, 
@@ -141,7 +139,8 @@ const updateTripStatus = async (req, res) => {
                 "students.$[].boardedAt": null,
                 tripStartLocation: null,
                 tripEndLocation: null,
-                tripTotalDistance: 0
+                tripTotalDistance: 0,
+                tripDirection: 'to_home'
             };
         }
 
