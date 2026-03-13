@@ -237,7 +237,7 @@ io.on("connection", (socket) => {
                         priority: "high",
                         notification: {
                             channelId: "chat_notifications_v2", // Standard Channel
-                            sound: "default",
+                            sound: "siren.mp3",
                             icon: "ic_stat_tensai",
                             color: "#FFFFFF"
                         }
