@@ -14,7 +14,7 @@ const getDriverManifest = async (req, res) => {
         const driverId = req.user._id;
         const schoolId = req.user.schoolId;
 
-        // 🌟 YOUR LOGIC: Added 'parentId' to the database query!
+        // 🌟 ADDED 'parentId' SO THE DRIVER RECEIVES IT
         let transport = await Transport.findOne({ driverId }).populate('students.studentId', 'name nameAr studentClass photo pickupLocation parentId');
 
         if (!transport) {
@@ -52,7 +52,6 @@ const getDriverManifest = async (req, res) => {
         if (isModified || activeStudents.length !== transport.students.length) {
             transport.students = syncedStudents;
             await transport.save();
-            // 🌟 YOUR LOGIC: Added 'parentId' here too!
             transport = await Transport.findById(transport._id).populate('students.studentId', 'name nameAr studentClass photo pickupLocation parentId');
         }
 
@@ -66,7 +65,6 @@ const getDriverManifest = async (req, res) => {
 const updateTripStatus = async (req, res) => {
     try {
         const { status, lat, lng, tripDirection } = req.body; 
-        // 🌟 YOUR LOGIC: Added 'parentId' here too!
         let transport = await Transport.findOne({ driverId: req.user._id }).populate('students.studentId', 'name nameAr studentClass photo pickupLocation parentId');
         if (!transport) return res.status(404).json({ message: "Transport not found" });
 
@@ -90,7 +88,6 @@ const updateTripStatus = async (req, res) => {
             updateQuery.$set = { ...updateQuery.$set, "students.$[].isBoarded": false, "students.$[].boardedAt": null, tripStartLocation: null, tripEndLocation: null, tripTotalDistance: 0, tripDirection: 'to_home' };
         }
 
-        // 🌟 YOUR LOGIC: Added 'parentId' here too!
         transport = await Transport.findOneAndUpdate({ driverId: req.user._id }, updateQuery, { new: true }).populate('students.studentId', 'name nameAr studentClass photo pickupLocation parentId');
         res.json(transport);
     } catch (error) {
@@ -102,7 +99,6 @@ const updateTripStatus = async (req, res) => {
 const boardStudent = async (req, res) => {
     try {
         const { studentId } = req.params;
-        // 🌟 YOUR LOGIC: Added 'parentId' here too!
         const transport = await Transport.findOneAndUpdate(
             { driverId: req.user._id, "students.studentId": studentId },
             { $set: { "students.$.isBoarded": true, "students.$.boardedAt": new Date() } },
