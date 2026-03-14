@@ -199,8 +199,15 @@ io.on("connection", (socket) => {
             const student = await User.findById(data.studentId);
             if (!student) return;
 
-            const title = data.tripDirection === 'to_school' ? "🚌 Pickup Arriving!" : "🚌 Drop-off Arriving!";
-            const message = `${student.name}'s bus is approximately ${data.eta} minutes away!`;
+            // 🌟 3 LANGUAGES IMPLEMENTED HERE FOR APPROACHING!
+            let title, message;
+            if (data.tripDirection === 'to_school') {
+                title = "🚌 Pickup Arriving | اقتراب الحافلة | Bus en approche";
+                message = `The bus is here, come out! (${data.eta} min) | الحافلة هنا، اخرج الآن! | Le bus est là, sortez!`;
+            } else {
+                title = "🚌 Drop-off Arriving | اقتراب التنزيل | Dépôt en approche";
+                message = `${student.name}'s bus is ${data.eta} mins away! | حافلة ${student.name} على بعد ${data.eta} دقائق | Le bus est à ${data.eta} min!`;
+            }
 
             // 📱 Gather Firebase Tokens Safely
             let tokens = [];
@@ -258,8 +265,15 @@ io.on("connection", (socket) => {
             const student = await User.findById(data.studentId);
             if (!student) return;
 
-            const title = "Drop-off Successful ✅";
-            const message = `${student.name} has been safely dropped off.`;
+            // 🌟 3 LANGUAGES IMPLEMENTED HERE FOR ARRIVALS!
+            let title, message;
+            if (data.tripDirection === 'to_school') {
+                title = "🏫 School Reached | وصلنا للمدرسة | Arrivé à l'école";
+                message = `We hit the school safely! (${student.name}) | وصلنا إلى المدرسة بسلام! | Arrivé à l'école en toute sécurité!`;
+            } else {
+                title = "✅ Drop-off Successful | تم التنزيل | Dépôt réussi";
+                message = `${student.name} has been safely dropped off. | تم تنزيل ${student.name} بسلام. | Déposé en toute sécurité.`;
+            }
 
             let tokens = [];
             if (student.fcmToken) tokens.push(student.fcmToken);
