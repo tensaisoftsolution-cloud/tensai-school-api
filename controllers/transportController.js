@@ -14,7 +14,8 @@ const getDriverManifest = async (req, res) => {
         const driverId = req.user._id;
         const schoolId = req.user.schoolId;
 
-        let transport = await Transport.findOne({ driverId }).populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
+        // 🌟 YOUR LOGIC: Added 'parentId' to the database query!
+        let transport = await Transport.findOne({ driverId }).populate('students.studentId', 'name nameAr studentClass photo pickupLocation parentId');
 
         if (!transport) {
             const driver = await User.findById(driverId);
@@ -26,13 +27,12 @@ const getDriverManifest = async (req, res) => {
             });
         }
 
-        // 🌟 BULLETPROOF SYNC ENGINE (Reads the User.js Schema correctly!)
         const activeStudents = await User.find({
             schoolId: schoolId,
             role: 'student',
             $or: [
-                { transportRouteId: transport._id }, // Matches the exact Database ID!
-                { transportMode: new RegExp('^' + transport.routeName + '$', 'i') } // Fallback string match
+                { transportRouteId: transport._id }, 
+                { transportMode: new RegExp('^' + transport.routeName + '$', 'i') } 
             ]
         }).select('_id');
 
@@ -52,7 +52,8 @@ const getDriverManifest = async (req, res) => {
         if (isModified || activeStudents.length !== transport.students.length) {
             transport.students = syncedStudents;
             await transport.save();
-            transport = await Transport.findById(transport._id).populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
+            // 🌟 YOUR LOGIC: Added 'parentId' here too!
+            transport = await Transport.findById(transport._id).populate('students.studentId', 'name nameAr studentClass photo pickupLocation parentId');
         }
 
         res.json(transport);
@@ -65,7 +66,8 @@ const getDriverManifest = async (req, res) => {
 const updateTripStatus = async (req, res) => {
     try {
         const { status, lat, lng, tripDirection } = req.body; 
-        let transport = await Transport.findOne({ driverId: req.user._id }).populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
+        // 🌟 YOUR LOGIC: Added 'parentId' here too!
+        let transport = await Transport.findOne({ driverId: req.user._id }).populate('students.studentId', 'name nameAr studentClass photo pickupLocation parentId');
         if (!transport) return res.status(404).json({ message: "Transport not found" });
 
         let updateQuery = { $set: { status: status } };
@@ -88,7 +90,8 @@ const updateTripStatus = async (req, res) => {
             updateQuery.$set = { ...updateQuery.$set, "students.$[].isBoarded": false, "students.$[].boardedAt": null, tripStartLocation: null, tripEndLocation: null, tripTotalDistance: 0, tripDirection: 'to_home' };
         }
 
-        transport = await Transport.findOneAndUpdate({ driverId: req.user._id }, updateQuery, { new: true }).populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
+        // 🌟 YOUR LOGIC: Added 'parentId' here too!
+        transport = await Transport.findOneAndUpdate({ driverId: req.user._id }, updateQuery, { new: true }).populate('students.studentId', 'name nameAr studentClass photo pickupLocation parentId');
         res.json(transport);
     } catch (error) {
         console.error("Status Update Error:", error);
@@ -99,11 +102,12 @@ const updateTripStatus = async (req, res) => {
 const boardStudent = async (req, res) => {
     try {
         const { studentId } = req.params;
+        // 🌟 YOUR LOGIC: Added 'parentId' here too!
         const transport = await Transport.findOneAndUpdate(
             { driverId: req.user._id, "students.studentId": studentId },
             { $set: { "students.$.isBoarded": true, "students.$.boardedAt": new Date() } },
             { new: true }
-        ).populate('students.studentId', 'name nameAr studentClass photo pickupLocation');
+        ).populate('students.studentId', 'name nameAr studentClass photo pickupLocation parentId');
 
         if (!transport) return res.status(404).json({ message: "Student not found on this bus." });
         res.json(transport);
