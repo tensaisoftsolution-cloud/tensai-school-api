@@ -19,7 +19,7 @@ const generateEmailTemplate = (otp, type, saas) => {
     const platformColor = saas?.platformColor || "#4f46e5";
     // Construct the absolute image URL if a logo exists
     const logoUrl = saas?.platformLogo 
-        ? `https://type-tensai-school-api-staging.onrender.com/api/${saas.platformLogo.replace(/\\/g, '/').replace(/^\/+/, '')}`
+        ? `https://tensai-school-api.onrender.com/api/${saas.platformLogo.replace(/\\/g, '/').replace(/^\/+/, '')}`
         : "https://ui-avatars.com/api/?name=Tensai&background=4f46e5&color=fff";
 
     const title = type === 'verify' ? 'Email Verification Code' : 'Authorize Email Change';
