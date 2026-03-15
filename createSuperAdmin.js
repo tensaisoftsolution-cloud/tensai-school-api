@@ -25,11 +25,8 @@ const createBoss = async () => {
       phone: '0000000000',
       subscriptionPlan: 'Premium',
       subscriptionStatus: 'Active',
-      // Super Admins don't strictly need these, but we add them to avoid errors
-      permissions: { 
-        fees: true, 
-        hr_teachers: true 
-      }
+      // 🌟 FIXED: Kept strictly empty just like you remembered! 
+      permissions: [] 
     });
 
     console.log('✅ Super Admin Created Successfully!');
