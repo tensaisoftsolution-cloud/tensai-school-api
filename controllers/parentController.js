@@ -14,10 +14,12 @@ const getParentDashboard = async (req, res) => {
     const parentEmail = req.user.email;
     const schoolId = req.user.schoolId;
 
+    // 🌟 FIXED: Now only fetches Active children!
     const children = await User.find({ 
         role: 'student', 
         schoolId: schoolId,
-        parentEmail: parentEmail 
+        parentEmail: parentEmail,
+        $or: [{ status: "Active" }, { status: null }] 
     }).select("-password"); 
 
     const childrenWithStats = await Promise.all(children.map(async (child) => {

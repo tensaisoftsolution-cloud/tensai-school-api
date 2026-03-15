@@ -33,7 +33,12 @@ const getContacts = async (req, res) => {
         const teacher = await User.findById(_id).select('teachingClasses').lean();
         const myClasses = teacher.teachingClasses || [];
 
-        const studentQuery = { schoolId, role: 'student' };
+        // 🌟 FIXED: Now only fetches Active students for the chat list!
+        const studentQuery = { 
+            schoolId, 
+            role: 'student',
+            $or: [{ status: "Active" }, { status: null }] 
+        };
         if (myClasses.length > 0) studentQuery.studentClass = { $in: myClasses };
         
         const students = await User.find(studentQuery).select('name email _id studentClass parentEmail lastActive typingAt activeChat').lean();
@@ -238,8 +243,13 @@ const broadcastMessage = async (req, res) => {
             return res.status(400).json({ message: "Message cannot be entirely empty." });
         }
 
-        // 1. Find all students in this class
-        const students = await User.find({ schoolId, role: 'student', studentClass: targetClass }).lean();
+        // 🌟 FIXED: Only finds Active students in this class for the broadcast!
+        const students = await User.find({ 
+            schoolId, 
+            role: 'student', 
+            studentClass: targetClass,
+            $or: [{ status: "Active" }, { status: null }]
+        }).lean();
         
         let recipients = [];
 
