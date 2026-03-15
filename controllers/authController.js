@@ -4,22 +4,23 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const Notification = require("../models/Notification"); 
 const Log = require("../models/Log");
-const nodemailer = require('nodemailer');
-
-const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: process.env.EMAIL_USER ,
-        pass: process.env.EMAIL_PASS 
-    }
-});
+const sendEmail = require('../utils/sendEmail'); 
+const PDFDocument = require('pdfkit'); 
+const fs = require('fs');
+const path = require('path');
 
 const generateToken = (id, rememberMe = false) => {
   const expiresIn = rememberMe ? "30d" : "1d";
   return jwt.sign({ id }, process.env.JWT_SECRET || "thiqa_fallback_secret", { expiresIn });
 };
 
-// 🌟 NEW: PUBLIC SAAS FETCHER FOR LOGIN/GUEST PAGES
+const extractUploadPath = (absolutePath) => {
+    if (!absolutePath) return "";
+    const normalized = absolutePath.replace(/\\/g, '/');
+    const uploadIndex = normalized.indexOf('uploads/');
+    return uploadIndex !== -1 ? normalized.substring(uploadIndex) : normalized;
+};
+
 const getPublicSaaSSettings = async (req, res) => {
     try {
         const settings = await SaaSSettings.findOne();
@@ -54,30 +55,28 @@ const login = async (req, res) => {
     if (!isMatch) return res.status(400).json({ message: "Invalid email or password" });
 
    res.json({
-      _id: user._id, 
-      name: user.name, 
-	  nameAr: user.nameAr,
-      email: user.email, 
-      role: user.role,
-	  photo: user.photo,
-      permissions: user.permissions, 
-      token: generateToken(user._id, rememberMe),
-      studentClass: user.studentClass,
-      academicLevel: user.academicLevel,
-      teachingClasses: user.teachingClasses, 
-      teachingPhases: user.teachingPhases, 
-      gameStats: user.gameStats || {} 
+      _id: user._id, name: user.name, nameAr: user.nameAr, email: user.email, 
+      role: user.role, photo: user.photo, permissions: user.permissions, 
+      schoolLogo: user.schoolLogo, 
+      token: generateToken(user._id, rememberMe), studentClass: user.studentClass,
+      academicLevel: user.academicLevel, teachingClasses: user.teachingClasses, 
+      teachingPhases: user.teachingPhases, gameStats: user.gameStats || {},
+      schoolId: (user.role === 'director' || user.role === 'superAdmin') ? user._id : user.schoolId
     });
   } catch (error) { res.status(500).json({ message: "Server Error" }); }
 };
 
 const register = async (req, res) => {
   try {
-    const { name, email, password, schoolName, schoolAddress, schoolPhone, subscriptionPlanId } = req.body;
+    const { name, email, password, schoolName, schoolAddress, schoolWilaya, schoolPhone, subscriptionPlanId } = req.body;
     const userExists = await User.findOne({ email });
     if (userExists) return res.status(400).json({ message: "User already exists" });
 
     let subData = { status: 'Active' };
+    let planNameForEmail = 'Forfait Personnalisé';
+    let planPriceForEmail = 0;
+    let planDurationForEmail = 12;
+
     if (subscriptionPlanId) {
         const settings = await SaaSSettings.findOne();
         const plan = settings?.plans.find(p => p._id.toString() === subscriptionPlanId);
@@ -86,16 +85,27 @@ const register = async (req, res) => {
             const endDate = new Date();
             endDate.setMonth(endDate.getMonth() + plan.durationMonths);
             subData = { planName: plan.name, price: plan.price, startDate, endDate, status: 'Active' };
+            
+            planNameForEmail = plan.name;
+            planPriceForEmail = plan.price;
+            planDurationForEmail = plan.durationMonths;
         }
     }
 
+    let schoolLogoPath = "";
+    if (req.file) {
+        schoolLogoPath = req.file.path.replace(/\\/g, '/');
+    } else if (req.body.schoolLogo) {
+        schoolLogoPath = req.body.schoolLogo;
+    }
+
     const user = await User.create({
-      name, email, password, role: "director", schoolName, schoolAddress, schoolPhone, subscription: subData, isActive: true
+      name, email, password, role: "director", schoolName, schoolAddress, schoolWilaya, schoolPhone, subscription: subData, isActive: true,
+      schoolLogo: schoolLogoPath
     });
 
     if (user) {
       await Log.create({ action: "Registered New School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Created school: ${schoolName} (${email})` });
-
       
       if (email && email.includes('@')) {
           setTimeout(async () => {
@@ -251,7 +261,6 @@ const register = async (req, res) => {
           }, 1000);
       }
 
-
       res.status(201).json({
         message: "✅ New School Registered Successfully!",
         user: { _id: user._id, name: user.name, email: user.email, role: user.role, permissions: user.permissions, token: generateToken(user._id) },
@@ -270,24 +279,64 @@ const getSchools = async (req, res) => {
 const sendBroadcast = async (req, res) => {
   try {
     const { title, message, target, targetEmail } = req.body; 
-    const newNotification = await Notification.create({ title, message, targetAudience: target || "all", targetEmail: target === "specific" ? targetEmail : null, type: "info" });
+    
+    const newNotification = await Notification.create({ 
+        title, 
+        message, 
+        // 🌟 THE FIX: Isolate admin broadcasts with a classified tag!
+        targetAudience: target === "specific" ? "admin_to_director" : "all", 
+        targetEmail: target === "specific" ? targetEmail : null, 
+        type: "info" 
+    });
+    
     res.status(201).json({ message: "Broadcast sent successfully!", notification: newNotification });
-  } catch (error) { res.status(500).json({ message: "Failed to send broadcast" }); }
+  } catch (error) { 
+      res.status(500).json({ message: "Failed to send broadcast" }); 
+  }
 };
 
+// 🌟 UPGRADED: Smart Suspension (Excludes Teachers, Students, and Parents)
 const toggleUserStatus = async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: "User not found" });
 
+    // 1. Toggle the Director's status
     if (user.isActive === undefined) user.isActive = true;
     user.isActive = !user.isActive;
     user.subscription = { ...user.subscription, status: user.isActive ? "Active" : "Suspended" };
     await user.save();
 
-    await Log.create({ action: user.isActive ? "Activated School" : "Suspended School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Updated status for: ${user.email}` });
+    // 2. 🌟 SMART CASCADE: Only affect administrative staff!
+    // We strictly EXCLUDE 'teacher', 'student', and 'parent' so they keep working for your Ads journey!
+    const staffRolesToTarget = [
+      'co_director', 'secretary', 'accountant', 
+      'stock_manager', 'security', 'worker', 
+      'driver', 'guard', 'librarian'
+    ];
+
+    await User.updateMany(
+      { 
+        schoolId: user._id, 
+        role: { $in: staffRolesToTarget } 
+      },
+      { 
+        $set: { isActive: user.isActive } 
+      }
+    );
+
+    await Log.create({ 
+        action: user.isActive ? "Activated School" : "Suspended School", 
+        actorName: req.user ? req.user.name : "Super Admin", 
+        actorRole: "superAdmin", 
+        schoolId: user._id, 
+        details: `Updated status for: ${user.email} and administrative staff. (Teachers/Students/Parents untouched)` 
+    });
+
     res.json({ message: "Status updated", isActive: user.isActive });
-  } catch (error) { res.status(500).json({ message: "Server Error" }); }
+  } catch (error) { 
+    res.status(500).json({ message: "Server Error" }); 
+  }
 };
 
 const getLogs = async (req, res) => {
@@ -310,61 +359,66 @@ const getSaaSSettings = async (req, res) => {
     } catch (error) { res.status(500).json({ message: "Error fetching settings" }); }
 };
 
-// 🌟 THE ULTIMATE SAAS SETTINGS FIX
 const updateSaaSSettings = async (req, res) => {
     try {
-        // 1. Grab any text fields sent in the FormData
-        let updateData = { ...req.body };
-
-        // 2. Handle single file upload (just in case)
-        if (req.file) {
-            if (req.file.fieldname === 'logo' || req.file.fieldname === 'platformLogo') updateData.platformLogo = req.file.path.replace(/\\/g, '/');
-            if (req.file.fieldname === 'stamp' || req.file.fieldname === 'electronicStamp') updateData.electronicStamp = req.file.path.replace(/\\/g, '/');
-            if (req.file.fieldname === 'signature' || req.file.fieldname === 'electronicSignature') updateData.electronicSignature = req.file.path.replace(/\\/g, '/');
-        }
-        
-        // 3. Handle multiple files upload (multer .fields())
-        if (req.files) {
-            if (req.files.logo && req.files.logo.length > 0) updateData.platformLogo = req.files.logo[0].path.replace(/\\/g, '/');
-            if (req.files.platformLogo && req.files.platformLogo.length > 0) updateData.platformLogo = req.files.platformLogo[0].path.replace(/\\/g, '/');
-            if (req.files.stamp && req.files.stamp.length > 0) updateData.electronicStamp = req.files.stamp[0].path.replace(/\\/g, '/');
-            if (req.files.electronicStamp && req.files.electronicStamp.length > 0) updateData.electronicStamp = req.files.electronicStamp[0].path.replace(/\\/g, '/');
-            if (req.files.signature && req.files.signature.length > 0) updateData.electronicSignature = req.files.signature[0].path.replace(/\\/g, '/');
-            if (req.files.electronicSignature && req.files.electronicSignature.length > 0) updateData.electronicSignature = req.files.electronicSignature[0].path.replace(/\\/g, '/');
-        }
-
-        // 4. Safely parse JSON strings (FormData ruins Arrays)
-        if (updateData.plans && typeof updateData.plans === 'string') {
-            try { updateData.plans = JSON.parse(updateData.plans); } catch(e) {}
-        }
-        if (updateData.offices && typeof updateData.offices === 'string') {
-            try { updateData.offices = JSON.parse(updateData.offices); } catch(e) {}
-        }
-
-        // 5. Update the Database!
-        const settings = await SaaSSettings.findOneAndUpdate(
-            {}, 
-            { $set: updateData }, 
-            { new: true, upsert: true }
-        );
-
+        const { plans } = req.body;
+        const settings = await SaaSSettings.findOneAndUpdate({}, { plans }, { new: true, upsert: true });
         res.json(settings);
-    } catch (error) { 
-        // 🌟 NO MORE HIDING: Explicitly log the error to Render!
-        console.error("🔥 CRITICAL SAAS SETTINGS ERROR:", error);
-        res.status(500).json({ message: "Error updating settings", error: error.message }); 
-    }
+    } catch (error) { res.status(500).json({ message: "Error updating settings" }); }
 };
 
+// 🌟 THE "NUCLEAR" DELETE FUNCTION
 const deleteSchool = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id);
+    const schoolId = req.params.id;
+    const user = await User.findById(schoolId);
+    
     if (!user) return res.status(404).json({ message: "School not found" });
     if (user.role === 'superAdmin') return res.status(400).json({ message: "Cannot delete Super Admin" });
+
+    // 1. OBLITERATE ALL SUB-ACCOUNTS (Staff, Students, Parents, Secretaries)
+    await User.deleteMany({ schoolId: schoolId });
+
+    // 2. OBLITERATE THE SCHOOL'S UPLOAD DIRECTORY
+    const schoolFolder = path.join(__dirname, '../uploads', String(schoolId));
+    if (fs.existsSync(schoolFolder)) {
+        try {
+            if (fs.rmSync) {
+                fs.rmSync(schoolFolder, { recursive: true, force: true });
+            } else {
+                fs.rmdirSync(schoolFolder, { recursive: true });
+            }
+        } catch (e) {
+            console.error("Could not delete school folder:", e);
+        }
+    }
+
+    // 3. OBLITERATE THE SCHOOL LOGO 
+    if (user.schoolLogo && typeof user.schoolLogo === 'string') {
+        const logoPath = path.join(__dirname, '../', user.schoolLogo);
+        if (fs.existsSync(logoPath)) {
+            try {
+                fs.unlinkSync(logoPath);
+            } catch (e) {
+                console.error("Could not delete school logo:", e);
+            }
+        }
+    }
+
+    // 4. DELETE THE DIRECTOR ACCOUNT
     await user.deleteOne(); 
-    await Log.create({ action: "Deleted School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", details: `Permanently deleted school: ${user.schoolName} (${user.email})` });
-    res.json({ message: "School deleted successfully" });
-  } catch (error) { res.status(500).json({ message: "Server Error" }); }
+
+    await Log.create({ 
+        action: "Deleted School", 
+        actorName: req.user ? req.user.name : "Super Admin", 
+        actorRole: "superAdmin", 
+        details: `Permanently deleted school: ${user.schoolName} (${user.email}). All associated accounts and files were destroyed.` 
+    });
+
+    res.json({ message: "School, associated accounts, and files deleted successfully" });
+  } catch (error) { 
+      res.status(500).json({ message: "Server Error" }); 
+  }
 };
 
 const requestPasswordReset = async (req, res) => {
@@ -380,8 +434,8 @@ const requestPasswordReset = async (req, res) => {
         }, { strict: false });
 
         try {
-            await transporter.sendMail({
-                from: process.env.EMAIL_USER || 'ERP System', to: user.email,
+            await sendEmail({
+                email: user.email,
                 subject: "Password Reset Request",
                 html: `<h3>Reset Your Password</h3><p>Your 6-digit password reset code is: <b>${otp}</b></p><p>This code expires in 10 minutes.</p>`
             });
