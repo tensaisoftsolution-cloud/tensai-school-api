@@ -310,12 +310,50 @@ const getSaaSSettings = async (req, res) => {
     } catch (error) { res.status(500).json({ message: "Error fetching settings" }); }
 };
 
+// 🌟 THE ULTIMATE SAAS SETTINGS FIX
 const updateSaaSSettings = async (req, res) => {
     try {
-        const { plans } = req.body;
-        const settings = await SaaSSettings.findOneAndUpdate({}, { plans }, { new: true, upsert: true });
+        // 1. Grab any text fields sent in the FormData
+        let updateData = { ...req.body };
+
+        // 2. Handle single file upload (just in case)
+        if (req.file) {
+            if (req.file.fieldname === 'logo' || req.file.fieldname === 'platformLogo') updateData.platformLogo = req.file.path.replace(/\\/g, '/');
+            if (req.file.fieldname === 'stamp' || req.file.fieldname === 'electronicStamp') updateData.electronicStamp = req.file.path.replace(/\\/g, '/');
+            if (req.file.fieldname === 'signature' || req.file.fieldname === 'electronicSignature') updateData.electronicSignature = req.file.path.replace(/\\/g, '/');
+        }
+        
+        // 3. Handle multiple files upload (multer .fields())
+        if (req.files) {
+            if (req.files.logo && req.files.logo.length > 0) updateData.platformLogo = req.files.logo[0].path.replace(/\\/g, '/');
+            if (req.files.platformLogo && req.files.platformLogo.length > 0) updateData.platformLogo = req.files.platformLogo[0].path.replace(/\\/g, '/');
+            if (req.files.stamp && req.files.stamp.length > 0) updateData.electronicStamp = req.files.stamp[0].path.replace(/\\/g, '/');
+            if (req.files.electronicStamp && req.files.electronicStamp.length > 0) updateData.electronicStamp = req.files.electronicStamp[0].path.replace(/\\/g, '/');
+            if (req.files.signature && req.files.signature.length > 0) updateData.electronicSignature = req.files.signature[0].path.replace(/\\/g, '/');
+            if (req.files.electronicSignature && req.files.electronicSignature.length > 0) updateData.electronicSignature = req.files.electronicSignature[0].path.replace(/\\/g, '/');
+        }
+
+        // 4. Safely parse JSON strings (FormData ruins Arrays)
+        if (updateData.plans && typeof updateData.plans === 'string') {
+            try { updateData.plans = JSON.parse(updateData.plans); } catch(e) {}
+        }
+        if (updateData.offices && typeof updateData.offices === 'string') {
+            try { updateData.offices = JSON.parse(updateData.offices); } catch(e) {}
+        }
+
+        // 5. Update the Database!
+        const settings = await SaaSSettings.findOneAndUpdate(
+            {}, 
+            { $set: updateData }, 
+            { new: true, upsert: true }
+        );
+
         res.json(settings);
-    } catch (error) { res.status(500).json({ message: "Error updating settings" }); }
+    } catch (error) { 
+        // 🌟 NO MORE HIDING: Explicitly log the error to Render!
+        console.error("🔥 CRITICAL SAAS SETTINGS ERROR:", error);
+        res.status(500).json({ message: "Error updating settings", error: error.message }); 
+    }
 };
 
 const deleteSchool = async (req, res) => {
