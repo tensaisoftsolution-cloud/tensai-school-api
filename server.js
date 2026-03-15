@@ -312,6 +312,57 @@ io.on("connection", (socket) => {
         } catch (err) { console.error("Push Error:", err); }
     });
 
+    // ✅ 3. THE BOARDING EVENT (QR Scan / Manual Board)
+    socket.on("student_boarded", async (data) => {
+        try {
+            const User = require('./models/User');
+            const admin = require('firebase-admin');
+
+            const student = await User.findById(data.studentId);
+            if (!student) return;
+
+            // 🌟 3 LANGUAGES IMPLEMENTED HERE FOR BOARDING!
+            const title = "🚌 Boarding Successful | تم الصعود | Embarquement réussi";
+            const message = `${student.name} has safely boarded the bus. | صعد ${student.name} إلى الحافلة بسلام. | ${student.name} est monté(e) dans le bus en toute sécurité.`;
+
+            let tokens = [];
+            if (student.fcmToken) tokens.push(student.fcmToken);
+
+            if (student.parentEmail) {
+                const parents = await User.find({ email: new RegExp('^' + student.parentEmail + '$', 'i') });
+                parents.forEach(p => { if (p.fcmToken) tokens.push(p.fcmToken); });
+            }
+
+            if (data.driverId) {
+                const driver = await User.findById(data.driverId);
+                if (driver && driver.fcmToken) tokens.push(driver.fcmToken);
+            }
+
+            tokens = [...new Set(tokens.filter(Boolean))];
+
+            if (tokens.length > 0) {
+                const payload = {
+                    notification: { title: title, body: message },
+                    android: {
+                        priority: "high",
+                        notification: {
+                            channelId: "chat_notifications_v2", // Standard channel
+                            sound: "default",
+                            icon: "ic_stat_tensai",
+                            color: "#FFFFFF"
+                        }
+                    },
+                    tokens: tokens
+                };
+                await admin.messaging().sendEachForMulticast(payload);
+            }
+
+            // Broadcast to Driver & Parents
+            io.emit(`student_boarded_${data.schoolId}`, data);
+
+        } catch (err) { console.error("Boarding Push Error:", err); }
+    });
+
 });
 
 
