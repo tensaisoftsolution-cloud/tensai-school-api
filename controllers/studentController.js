@@ -1,5 +1,5 @@
 const User = require('../models/User');
-const Notification = require('../models/Notification'); // 🌟 THE FIX: IMPORT ADDED HERE!
+const Notification = require('../models/Notification'); 
 const { createLog } = require('./logController');
 const xlsx = require('xlsx');
 const fs = require('fs');
@@ -7,20 +7,19 @@ const path = require('path');
 const mongoose = require('mongoose'); 
 const { archiveStudentFolder } = require('../utils/archiveSystem');
 const sendEmail = require('../utils/sendEmail');
+const PDFDocument = require('pdfkit');
+const SaaSSettings = require('../models/SaaSSettings');
+const SchoolSettings = require('../models/Settings');
 
-// 🌟 BULLETPROOF SETTINGS LOADER
+// 🌟 RENDER-SAFE SETTINGS LOADER
 let SettingsModel;
 try {
-    SettingsModel = mongoose.models.SecretarySettings || mongoose.models.Settings;
-    if (!SettingsModel) {
-        SettingsModel = require('../models/SecretarySettings');
-    }
-} catch (e1) {
-    try {
-        SettingsModel = require('../models/Settings');
-    } catch (e2) {
-        console.error("⚠️ CRITICAL: Could not load Settings model. Class dropdowns will be empty.");
-    }
+    // 1. Try to load the Secretary Settings (where the Classes/Years live)
+    SettingsModel = require('../models/SecretarySettings');
+} catch (error) {
+    console.log("⚠️ Notice: Falling back to main Settings model...");
+    // 2. If it fails (due to case-sensitivity or missing file), fallback safely to Director Settings
+    SettingsModel = require('../models/Settings');
 }
 
 const cleanDate = (input) => {
@@ -49,29 +48,174 @@ const getValue = (row, ...candidates) => {
     return "";
 };
 
-const generateWelcomeEmail = (name, role, email, password, schoolName) => {
+// 🌟 THE UPGRADED STUDENT EMAIL (DUAL BRANDED)
+const generateStudentWelcomeEmail = (name, email, password, finalSchoolName, schoolLogoUrl, saasName, saasLogoUrl) => {
     return `
-    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 650px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
         <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #4f46e5;">
-            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 24px; text-align: center;">Welcome to ${schoolName}</h2>
-            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
-            <p style="color: #475569; font-size: 16px; line-height: 1.6;">Your account has been successfully registered in our system. Below are your official login credentials to access the <strong>${role} Portal</strong>:</p>
+            
+            <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 25px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px;">
+                <tr>
+                    <td align="left" valign="middle" width="50%" style="padding-right: 15px;">
+                        ${saasLogoUrl ? `<img src="${saasLogoUrl}" alt="SaaS Logo" style="max-height: 35px; margin-bottom: 5px; display: block;" />` : ''}
+                        <h1 style="color: #64748b; margin: 0; font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px;">${saasName || 'Tensai ERP'}</h1>
+                    </td>
+                    <td align="right" valign="middle" width="50%" style="padding-left: 15px; border-left: 2px solid #f1f5f9;">
+                        ${schoolLogoUrl ? `<img src="${schoolLogoUrl}" alt="School Logo" style="max-height: 45px; margin-bottom: 5px; display: block; margin-left: auto;" />` : ''}
+                        <h2 style="color: #1e1b4b; margin: 0; font-size: 16px; font-weight: bold; text-align: right;">${finalSchoolName}</h2>
+                    </td>
+                </tr>
+            </table>
+
+            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 22px; text-align: center;">Welcome to ${finalSchoolName}</h2>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Your student account has been successfully registered. Below are your official login credentials:</p>
+            
+            <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; border: 1px solid #e2e8f0; text-align: center;">
+                <p style="margin: 0 0 10px 0; color: #334155; font-size: 16px;"><strong>Email (ID):</strong> <span style="color: #2563eb;">${email}</span></p>
+                <p style="margin: 0; color: #334155; font-size: 16px;"><strong>Password:</strong> <span style="font-family: monospace; background: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 1px;">${password}</span></p>
+            </div>
+            
+            <div style="text-align: center; margin-top: 30px;">
+                <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);">Access Portal Now</a>
+            </div>
+        </div>
+    </div>
+    `;
+};
+
+// 🌟 THE UPGRADED PARENT EMAIL (DUAL BRANDED + BILLING)
+const generateParentWelcomeEmail = (name, email, password, finalSchoolName, billDetails, studentName, schoolLogoUrl, saasName, saasLogoUrl) => {
+    const extraFeesHtml = (billDetails.extraFees || []).map(fee => `
+        <tr>
+            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">${fee.name}</td>
+            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; text-align: right; color: #475569;">${fee.fee} DA</td>
+        </tr>
+    `).join('');
+
+    const balance = billDetails.totalAmount - billDetails.amountPaid;
+    const balanceColor = balance > 0 ? '#dc2626' : '#16a34a';
+
+    return `
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 650px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
+        <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #f59e0b;">
+            
+            <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 25px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px;">
+                <tr>
+                    <td align="left" valign="middle" width="50%" style="padding-right: 15px;">
+                        ${saasLogoUrl ? `<img src="${saasLogoUrl}" alt="SaaS Logo" style="max-height: 35px; margin-bottom: 5px; display: block;" />` : ''}
+                        <h1 style="color: #64748b; margin: 0; font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px;">${saasName || 'Tensai ERP'}</h1>
+                    </td>
+                    <td align="right" valign="middle" width="50%" style="padding-left: 15px; border-left: 2px solid #f1f5f9;">
+                        ${schoolLogoUrl ? `<img src="${schoolLogoUrl}" alt="School Logo" style="max-height: 45px; margin-bottom: 5px; display: block; margin-left: auto;" />` : ''}
+                        <h2 style="color: #1e1b4b; margin: 0; font-size: 16px; font-weight: bold; text-align: right;">${finalSchoolName}</h2>
+                    </td>
+                </tr>
+            </table>
+
+            <h2 style="color: #1e1b4b; margin-top: 0; font-size: 22px; text-align: center;">Welcome to ${finalSchoolName}</h2>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Your Parent account has been registered for <strong>${studentName}</strong>. Below are your login credentials:</p>
             
             <div style="background-color: #f1f5f9; padding: 20px; border-radius: 8px; margin: 25px 0; border: 1px solid #e2e8f0; text-align: center;">
                 <p style="margin: 0 0 10px 0; color: #334155; font-size: 16px;"><strong>Email (ID):</strong> <span style="color: #2563eb;">${email}</span></p>
                 <p style="margin: 0; color: #334155; font-size: 16px;"><strong>Password:</strong> <span style="font-family: monospace; background: #e2e8f0; padding: 6px 12px; border-radius: 6px; font-weight: bold; letter-spacing: 1px;">${password}</span></p>
             </div>
 
-            <div style="background-color: #fffbeb; border-left: 4px solid #f59e0b; padding: 15px; margin-bottom: 25px;">
-                <p style="margin: 0; color: #92400e; font-size: 14px;">⚠️ <strong>Security Notice:</strong> Please change your password immediately upon your first login for account safety.</p>
+            <div style="margin-top: 30px; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+                <div style="background-color: #f8fafc; padding: 15px 20px; border-bottom: 1px solid #e2e8f0;">
+                    <h3 style="margin: 0; color: #334155; font-size: 15px;">Initial Registration Bill</h3>
+                </div>
+                <div style="padding: 20px;">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+                        <tr>
+                            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Base Fee</td>
+                            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; text-align: right; color: #475569;">${billDetails.baseFee} DA</td>
+                        </tr>
+                        ${extraFeesHtml}
+                        <tr>
+                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; font-size: 15px;">Total Amount</td>
+                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; text-align: right; font-size: 15px;">${billDetails.totalAmount} DA</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px 0; font-weight: bold; color: #16a34a;">Amount Paid</td>
+                            <td style="padding: 8px 0; font-weight: bold; color: #16a34a; text-align: right;">${billDetails.amountPaid} DA</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px 0; font-weight: 900; color: ${balanceColor}; font-size: 15px;">Balance Due</td>
+                            <td style="padding: 8px 0; font-weight: 900; color: ${balanceColor}; text-align: right; font-size: 15px;">${balance} DA</td>
+                        </tr>
+                    </table>
+                </div>
             </div>
             
             <div style="text-align: center; margin-top: 30px;">
-                <a href="https://tensai-school.com" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 16px; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);">Access Portal Now</a>
+                <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #f59e0b; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(245, 158, 11, 0.2);">Access Parent Portal</a>
             </div>
-            
-            <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 30px 0;" />
-            <p style="color: #94a3b8; font-size: 12px; text-align: center; margin: 0;">This is an automated message from Tensai School ERP. Please do not reply.</p>
+        </div>
+    </div>
+    `;
+};
+
+// 🌟 THE UPGRADED PAYMENT REMINDER EMAIL (SCHOOL BRANDED ONLY + BILL)
+const generatePaymentReminderEmail = (parentName, studentName, schoolName, schoolLogoUrl, billDetails) => {
+    const extraFeesHtml = (billDetails.extraFees || []).map(fee => `
+        <tr>
+            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">${fee.name}</td>
+            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; text-align: right; color: #475569;">${fee.fee} DA</td>
+        </tr>
+    `).join('');
+
+    const balance = billDetails.totalAmount - billDetails.amountPaid;
+
+    return `
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 650px; margin: 0 auto; background-color: #f8fafc; padding: 40px 20px; border-radius: 12px;">
+        <div style="background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-top: 6px solid #ea580c;">
+
+            <div style="text-align: center; margin-bottom: 25px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px;">
+                ${schoolLogoUrl ? `<img src="${schoolLogoUrl}" alt="School Logo" style="max-height: 60px; margin-bottom: 10px; display: inline-block;" />` : ''}
+                <h2 style="color: #1e1b4b; margin: 0; font-size: 20px; font-weight: bold;">${schoolName}</h2>
+            </div>
+
+            <h3 style="color: #ea580c; margin-top: 0; font-size: 22px; text-align: center;">تذكير بدفع الرسوم / Payment Reminder</h3>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Dear <strong>${parentName}</strong>,</p>
+            <p style="color: #475569; font-size: 15px; line-height: 1.6;">Please be informed that the fees for <strong>${studentName}</strong> are pending. Below is the detailed breakdown of the bill:</p>
+
+            <div style="margin-top: 30px; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+                <div style="background-color: #f8fafc; padding: 15px 20px; border-bottom: 1px solid #e2e8f0;">
+                    <h3 style="margin: 0; color: #334155; font-size: 15px;">Invoice Details / تفاصيل الفاتورة</h3>
+                </div>
+                <div style="padding: 20px;">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+                        <tr>
+                            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Base Fee</td>
+                            <td style="padding: 8px 0; border-bottom: 1px solid #f1f5f9; text-align: right; color: #475569;">${billDetails.baseFee || 0} DA</td>
+                        </tr>
+                        ${extraFeesHtml}
+                        <tr>
+                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; font-size: 15px;">Total Amount</td>
+                            <td style="padding: 15px 0 8px 0; font-weight: bold; color: #1e293b; text-align: right; font-size: 15px;">${billDetails.totalAmount || 0} DA</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px 0; font-weight: bold; color: #16a34a;">Amount Paid</td>
+                            <td style="padding: 8px 0; font-weight: bold; color: #16a34a; text-align: right;">${billDetails.amountPaid || 0} DA</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 8px 0; font-weight: 900; color: #dc2626; font-size: 16px;">Balance Due / المبلغ المتبقي</td>
+                            <td style="padding: 8px 0; font-weight: 900; color: #dc2626; text-align: right; font-size: 16px;">${balance} DA</td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+
+            <p style="font-size: 14px; color: #475569; text-align: center; margin-top: 25px;">
+                يرجى التقرب من الإدارة لتسوية الوضعية في أقرب وقت.<br/>
+                Please visit the administration to settle the balance.
+            </p>
+
+            <div style="text-align: center; margin-top: 30px; border-top: 1px solid #e5e7eb; padding-top: 20px;">
+                <p style="color: #9ca3af; font-size: 12px; margin: 0;">نشكركم على تفهمكم.<br/>Thank you for your cooperation.</p>
+            </div>
         </div>
     </div>
     `;
@@ -404,15 +548,194 @@ const createStudent = async (req, res) => {
         await createLog(schoolId, req.user.name, actorRole, 'Register Student', `Enrolled: ${student.name}`);
     }
 
+  // 🌟 EMAIL FIRING LOGIC WITH DUAL-BRANDED EMAILS & PDF INVOICE
     setTimeout(async () => {
-        if (isNewParent && parentToEmail && parentToEmail.email) {
-            const parentHtml = generateWelcomeEmail(parentToEmail.name, 'Parent', parentToEmail.email, parentPassword, schoolName);
-            try { await sendEmail({ email: parentToEmail.email, subject: `Welcome to ${schoolName} - Parent Portal`, html: parentHtml }); } catch (e) { console.error("Parent Email Failed"); }
-        }
-        
-        if (req.body.email && req.body.email.includes('@')) {
-            const studentHtml = generateWelcomeEmail(student.name, 'Student', req.body.email.trim(), studentPassword, schoolName);
-            try { await sendEmail({ email: req.body.email.trim(), subject: `Welcome to ${schoolName} - Student Portal`, html: studentHtml }); } catch (e) { console.error("Student Email Failed"); }
+        try {
+            const saas = await SaaSSettings.findOne({}) || {};
+            const settings = await SchoolSettings.findOne({ schoolId }) || {};
+            const directorAccount = await User.findById(schoolId); 
+            
+            const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
+            const saasLogoUrl = getFullUrl(saas.platformLogo);
+            const saasName = saas.platformName || "Tensai ERP";
+            const schoolLogoUrl = getFullUrl(settings.logo);
+            
+            const finalSchoolName = settings.schoolName || (directorAccount ? directorAccount.schoolName : "") || "Tensai School";
+
+            // 🌟 FIX 1: Moved Student Email to the TOP so it NEVER gets blocked by PDF errors!
+            if (req.body.email && req.body.email.includes('@')) {
+                const studentHtml = generateStudentWelcomeEmail(
+                    student.name, 
+                    req.body.email.trim(), 
+                    studentPassword, 
+                    finalSchoolName, 
+                    schoolLogoUrl,
+                    saasName,
+                    saasLogoUrl
+                );
+                try { 
+                    await sendEmail({ 
+                        email: req.body.email.trim(), 
+                        subject: `Welcome to ${finalSchoolName} - Student Portal`, 
+                        html: studentHtml 
+                    }); 
+                } catch (e) { 
+                    console.error("Student Email Failed:", e.message); 
+                }
+            }
+
+            // 2. Send Parent Email with PDF Invoice
+            if (req.body.parentEmail && req.body.parentEmail.includes('@')) {
+                const targetParentEmail = req.body.parentEmail.trim();
+                const targetParentName = req.body.parentName || (parentToEmail ? parentToEmail.name : 'Parent');
+
+                const doc = new PDFDocument({ size: 'A4', margin: 50 });
+                const buffers = [];
+                doc.on('data', buffers.push.bind(buffers));
+                doc.on('end', async () => {
+                    const pdfData = Buffer.concat(buffers);
+                    
+                    const parentHtml = generateParentWelcomeEmail(
+                        targetParentName, targetParentEmail, parentPassword, finalSchoolName, 
+                        paymentObj, student.name, schoolLogoUrl, saasName, saasLogoUrl   
+                    );
+
+                    try { 
+                        await sendEmail({ 
+                            email: targetParentEmail, 
+                            subject: `Facture d'Inscription / Registration Invoice - ${finalSchoolName}`, 
+                            html: parentHtml,
+                            attachments: [{
+                                filename: `Facture_${student.name.replace(/\s+/g, '_')}.pdf`,
+                                content: pdfData, contentType: 'application/pdf'
+                            }]
+                        }); 
+                    } catch (e) { 
+                        console.error("Parent Email Failed:", e.message); 
+                    }
+                });
+
+                // 🌟 FIX 2: Crash-Proof Image Drawer! Checks if it's an actual File, not a Directory.
+                const safeDrawImage = (imgPath, x, y, options) => {
+                    if (imgPath && fs.existsSync(imgPath)) {
+                        try { 
+                            if (fs.lstatSync(imgPath).isFile()) {
+                                doc.image(imgPath, x, y, options); 
+                            }
+                        } catch(e){
+                            console.error("PDF Image Error:", e.message);
+                        }
+                    }
+                };
+
+                const localSchoolLogo = settings.logo ? path.join(__dirname, '../', settings.logo) : null;
+
+                // 💧 WATERMARK - Wrapped in try/catch and isFile check!
+                if (localSchoolLogo && fs.existsSync(localSchoolLogo)) {
+                    try {
+                        if (fs.lstatSync(localSchoolLogo).isFile()) {
+                            doc.save();
+                            doc.opacity(0.12);
+                            doc.image(localSchoolLogo, 147, 480, { width: 300 });
+                            doc.restore();
+                        }
+                    } catch (e) { console.error("Watermark Crash Prevented"); }
+                }
+
+                // 🏢 HEADER LEFT: SCHOOL INFO
+                let leftY = 50;
+                if (localSchoolLogo) {
+                    safeDrawImage(localSchoolLogo, 50, leftY, { fit: [100, 45] });
+                    leftY += 55;
+                }
+                doc.font('Helvetica-Bold').fontSize(16).fillColor('#0f172a').text(finalSchoolName, 50, leftY); 
+                doc.font('Helvetica').fontSize(9).fillColor('#475569')
+                   .text(`RC: ${settings.registerCommerceNumber || '-'}`, 50, doc.y + 4)
+                   .text(`NIF: ${settings.nifNumber || '-'}`, 50, doc.y + 2)
+                   .text(`NIS: ${settings.nisNumber || '-'}`, 50, doc.y + 2)
+                   .text(`Art: ${settings.articleNumber || '-'}`, 50, doc.y + 2);
+
+                // 👨‍👩‍👦 HEADER RIGHT: PARENT / STUDENT INFO
+                doc.font('Helvetica-Bold').fontSize(10).fillColor(settings.primaryColor || '#ea580c').text('Facturé à:', 250, 50, { align: 'right', width: 295 });
+                doc.font('Helvetica-Bold').fontSize(14).fillColor('#0f172a').text(targetParentName, 250, doc.y + 4, { align: 'right', width: 295 });
+                doc.font('Helvetica').fontSize(10).fillColor('#475569')
+                   .text(`Tuteur de: ${student.name}`, 250, doc.y + 3, { align: 'right', width: 295 })
+                   .text(`Email: ${targetParentEmail}`, 250, doc.y + 2, { align: 'right', width: 295 })
+                   .text(`Classe: ${student.studentClass || student.academicLevel || '-'}`, 250, doc.y + 2, { align: 'right', width: 295 });
+
+                // ➖ SEPARATOR LINE
+                doc.moveDown(2);
+                let lineY = Math.max(doc.y, 175); 
+                doc.moveTo(50, lineY).lineTo(545, lineY).lineWidth(2).strokeColor(settings.primaryColor || '#ea580c').stroke();
+                doc.moveTo(50, lineY + 3).lineTo(545, lineY + 3).lineWidth(0.5).strokeColor('#e2e8f0').stroke();
+
+                // 🧾 INVOICE TITLE
+                doc.font('Helvetica-Bold').fontSize(22).fillColor('#0f172a').text('FACTURE D\'INSCRIPTION', 50, lineY + 25, { align: 'center', letterSpacing: 2 });
+                doc.font('Helvetica').fontSize(10).fillColor('#64748b')
+                   .text(`Date: ${new Date().toLocaleDateString('fr-FR')}`, 50, doc.y + 8, { align: 'center' })
+                   .text(`N°: INV-${Math.floor(100000 + Math.random() * 900000)}`, 50, doc.y + 3, { align: 'center' });
+
+                // 📊 TABLE HEADER
+                doc.moveDown(3);
+                let tableTop = doc.y;
+                doc.rect(50, tableTop, 495, 35).fillAndStroke('#0f172a', '#0f172a');
+                doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(11);
+                doc.text('Description', 65, tableTop + 12);
+                doc.text('Montant (DA)', 400, tableTop + 12, { width: 130, align: 'right' });
+
+                let rowTop = tableTop + 35;
+                const drawRow = (desc, amount, isBold = false, bgColor = '#ffffff', textColor = '#334155') => {
+                    doc.rect(50, rowTop, 495, 35).fillAndStroke(bgColor, '#e2e8f0');
+                    doc.fillColor(textColor).font(isBold ? 'Helvetica-Bold' : 'Helvetica').fontSize(11);
+                    doc.text(desc, 65, rowTop + 12);
+                    doc.font('Helvetica-Bold').text(`${Number(amount).toLocaleString()} DA`, 400, rowTop + 11, { width: 130, align: 'right' });
+                    rowTop += 35;
+                };
+
+                drawRow('Frais de Scolarité (Base Fee)', paymentObj.baseFee);
+                
+                if (paymentObj.extraFees && paymentObj.extraFees.length > 0) {
+                    paymentObj.extraFees.forEach(fee => {
+                        drawRow(`Frais Supplémentaire: ${fee.name}`, fee.fee);
+                    });
+                }
+
+                const balance = paymentObj.totalAmount - paymentObj.amountPaid;
+                
+                drawRow('TOTAL À PAYER', paymentObj.totalAmount, true, '#f8fafc', '#0f172a');
+                drawRow('Montant Versé', paymentObj.amountPaid, true, '#f0fdf4', '#16a34a'); 
+                drawRow('Reste à Payer (Balance)', balance, true, balance > 0 ? '#fef2f2' : '#ffffff', balance > 0 ? '#dc2626' : '#0f172a'); 
+
+                // ✍️ STAMP & SIGNATURE
+                doc.moveDown(4);
+                const signY = rowTop + 40; 
+                doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('Cachet et Signature:', 350, signY, { width: 195, align: 'center' });
+                
+                // 🌟 FIX 3: Perfectly positioned coordinates so Stamp (360) and Signature (420) sit beautifully next to each other!
+                const stampPath = settings.electronicStamp ? path.join(__dirname, '../', settings.electronicStamp) : null;
+                const sigPath = settings.electronicSignature ? path.join(__dirname, '../', settings.electronicSignature) : null;
+                
+                if (stampPath) safeDrawImage(stampPath, 360, signY + 10, { width: 85 });
+                if (sigPath) safeDrawImage(sigPath, 420, signY + 25, { width: 100 });
+
+                // 📞 BOTTOM FOOTER
+                const footerY = 730; 
+                doc.moveTo(50, footerY - 15).lineTo(545, footerY - 15).lineWidth(1).strokeColor('#e2e8f0').stroke();
+                
+                doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Contact & Support', 50, footerY);
+                doc.font('Helvetica').fillColor('#475569')
+                   .text(`Email: ${settings.supportEmail || directorAccount?.email || '-'}`, 50, footerY + 15);
+
+                doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('Coordonnées Bancaires', 250, footerY, { width: 295, align: 'right' });
+                doc.font('Helvetica').fillColor('#475569')
+                   .text(`Banque (RIB): ${settings.bankAccount || '-'}`, 250, footerY + 15, { width: 295, align: 'right' })
+                   .text(`Compte CCP: ${settings.baridiMob?.ccp || '-'}`, 250, footerY + 28, { width: 295, align: 'right' })
+                   .text(`BaridiMob (RIP): ${settings.baridiMob?.rip || '-'}`, 250, footerY + 41, { width: 295, align: 'right' });
+
+                doc.end();
+            }
+        } catch (err) {
+            console.error("Email/PDF Process Failed:", err);
         }
     }, 1000);
 
@@ -538,6 +861,13 @@ const updateStudent = async (req, res) => {
                 targetParent.name = updates.parentName;
                 parentNeedsSave = true;
             }
+            
+            // 🌟 FIXED: We are now pulling the Arabic parent name into the Parent's profile!
+            if (updates.parentNameAr && updates.parentNameAr !== targetParent.nameAr) {
+                targetParent.nameAr = updates.parentNameAr;
+                parentNeedsSave = true;
+            }
+            
             if (updates.parentPhone && updates.parentPhone !== targetParent.phone) {
                 targetParent.phone = updates.parentPhone;
                 parentNeedsSave = true;
@@ -560,8 +890,10 @@ const updateStudent = async (req, res) => {
             );
 
         } else if (newEmail) {
+            // 🌟 FIXED: When creating a brand new Parent via Update form, we inject nameAr!
             const newParent = await User.create({
                 name: updates.parentName || student.parentName || 'Parent',
+                nameAr: updates.parentNameAr || student.parentNameAr || '',
                 email: newEmail,
                 phone: updates.parentPhone || student.parentPhone || '',
                 password: updates.parentPassword || 'password123',
@@ -834,13 +1166,12 @@ const publicApply = async (req, res) => {
         schoolCertificate: getPathSecured('schoolCertificate')
     });
 
-    // 🌟 THE MISSING NOTIFICATION: Alert the Secretary!
     try {
         await Notification.create({
             title: "🔔 طلب تسجيل جديد / New Admission Request",
             message: `تم استلام طلب تسجيل جديد للتلميذ: ${applicant.nameAr || applicant.name}. يرجى مراجعة قائمة طلبات التسجيل.`,
             type: "info",
-            targetAudience: "secretarys", // This will perfectly target anyone with the 'secretary' role
+            targetAudience: "secretarys",
             sender: "System ERP",
             isReadBy: []
         });
@@ -865,8 +1196,9 @@ const notifyPayment = async (req, res) => {
         return res.status(400).json({ message: "No Parent Email found for this student." });
     }
 
-    const totalAmount = student.paymentDetails?.totalAmount || 0;
-    const amountPaid = student.paymentDetails?.amountPaid || 0;
+    const paymentDetails = student.paymentDetails || {};
+    const totalAmount = paymentDetails.totalAmount || 0;
+    const amountPaid = paymentDetails.amountPaid || 0;
     const dueAmount = totalAmount - amountPaid;
 
     if (dueAmount <= 0) {
@@ -874,38 +1206,23 @@ const notifyPayment = async (req, res) => {
     }
 
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
-    const schoolName = req.user.schoolName || "Tensai School ERP";
-    const studentNameAr = student.nameAr || student.name; 
 
-    const htmlContent = `
-        <div style="font-family: Arial, sans-serif; text-align: center; padding: 30px; background-color: #f8fafc; border-radius: 10px;">
-            <div style="background-color: white; padding: 30px; border-radius: 10px; border-top: 5px solid #ea580c; box-shadow: 0 4px 6px rgba(0,0,0,0.05); max-width: 500px; margin: 0 auto;">
-                <h2 style="color: #1e1b4b; margin-bottom: 5px;">${schoolName}</h2>
-                <h3 style="color: #ea580c; margin-top: 0;">تذكير بدفع الرسوم / Payment Reminder</h3>
-                
-                <p style="font-size: 16px; color: #334155; line-height: 1.6; font-weight: bold; margin-top: 20px;">
-                    نعلمكم أن رسوم التلميذ <strong>${studentNameAr}</strong> غير مسددة بالكامل.
-                    <br/>
-                    Please be informed that the fees for <strong>${student.name}</strong> are pending.
-                </p>
-                
-                <div style="background-color: #fff7ed; border: 1px solid #fed7aa; padding: 15px; border-radius: 8px; margin: 20px 0;">
-                    <p style="margin: 0; font-size: 18px; color: #c2410c;">
-                        <strong>المبلغ المتبقي / Balance Due:</strong><br/>
-                        <span style="font-size: 24px; font-family: monospace; font-weight: 900;">${dueAmount.toLocaleString()} DA</span>
-                    </p>
-                </div>
+    // 🌟 FETCH SCHOOL SETTINGS FOR LOGO & NAME
+    let settings = null;
+    if (SettingsModel) {
+        settings = await SettingsModel.findOne({ schoolId });
+    }
+    const directorAccount = await User.findById(schoolId);
 
-                <p style="font-size: 14px; color: #475569;">
-                    يرجى التقرب من الإدارة لتسوية الوضعية في أقرب وقت.<br/>
-                    Please visit the administration to settle the balance.
-                </p>
+    const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
+    const schoolLogoUrl = getFullUrl(settings?.logo);
+    const schoolName = settings?.schoolName || (directorAccount ? directorAccount.schoolName : "") || req.user.schoolName || "Tensai School ERP";
 
-                <hr style="margin: 30px 0 20px 0; border: none; border-top: 1px solid #e2e8f0;" />
-                <p style="font-size: 12px; color: #94a3b8; margin: 0;">نشكركم على تفهمكم.<br/>Thank you for your cooperation.</p>
-            </div>
-        </div>
-    `;
+    const parentName = student.parentName || 'Parent';
+    const studentName = student.nameAr || student.name;
+
+    // 🌟 GENERATE THE PRO EMAIL USING THE NEW ENGINE
+    const htmlContent = generatePaymentReminderEmail(parentName, studentName, schoolName, schoolLogoUrl, paymentDetails);
 
     try {
         await sendEmail({
@@ -914,7 +1231,9 @@ const notifyPayment = async (req, res) => {
             html: htmlContent
         });
 
-        await createLog(schoolId, req.user.name, req.user.role === 'director' ? 'Director' : 'Secretary', 'Payment Reminder', `Sent Email to ${student.name}'s parent.`);
+        if (typeof createLog === 'function') {
+            await createLog(schoolId, req.user.name, req.user.role === 'director' ? 'Director' : 'Secretary', 'Payment Reminder', `Sent Email to ${student.name}'s parent.`);
+        }
 
         res.json({ message: "Email reminder sent successfully!" });
     } catch (emailErr) {
@@ -969,8 +1288,36 @@ const notifyMissingDocuments = async (req, res) => {
         res.status(500).json({ message: "Server Error" }); 
     }
 };
+// 🌟 BULLETPROOF PARENT CHECKER
+const checkParent = async (req, res) => {
+    try {
+        const { email } = req.body;
+        if (!email) return res.json({ found: false });
+
+        const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;
+        const User = require('../models/User'); // Ensure User model is loaded
+
+        // Look for an existing parent with this email
+        const parent = await User.findOne({ 
+            email: email.toLowerCase().trim(), 
+            role: 'parent', 
+            schoolId 
+        });
+
+        if (parent) {
+            return res.json({ found: true, name: parent.name, phone: parent.phone });
+        }
+
+        res.json({ found: false });
+    } catch (error) {
+        console.error("Check Parent Error:", error);
+        res.status(500).json({ message: "Server Error" });
+    }
+};
+
+
 
 module.exports = { 
     getStudents, createStudent, updateStudent, deleteStudent, importStudents, 
-    exportStudents, getStudentById, publicApply, getPublicSettings, getPublicSchools, notifyPayment, notifyMissingDocuments
+    exportStudents, getStudentById, publicApply, getPublicSettings, getPublicSchools, notifyPayment, notifyMissingDocuments, checkParent
 };
