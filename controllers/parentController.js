@@ -14,10 +14,12 @@ const getParentDashboard = async (req, res) => {
     const parentEmail = req.user.email;
     const schoolId = req.user.schoolId;
 
+    // 🌟 FIXED: Now only fetches Active children!
     const children = await User.find({ 
         role: 'student', 
         schoolId: schoolId,
-        parentEmail: parentEmail 
+        parentEmail: parentEmail,
+        $or: [{ status: "Active" }, { status: null }] 
     }).select("-password"); 
 
     const childrenWithStats = await Promise.all(children.map(async (child) => {
@@ -386,5 +388,29 @@ const generateAIReport = async (req, res) => {
         res.status(500).json({ report: "An error occurred while generating the AI report. Please try again later." });
     }
 };
+// @desc    Update child's pickup location
+// @route   PUT /api/parents/child-location/:childId
+const updateChildLocation = async (req, res) => {
+    try {
+        const { lat, lng, address } = req.body;
+        
+        const child = await User.findOneAndUpdate(
+            { _id: req.params.childId, parentId: req.user._id }, // Security guard
+            { 
+                $set: { 
+                    "pickupLocation.lat": lat, 
+                    "pickupLocation.lng": lng,
+                    "pickupLocation.address": address || "Pinned from Map",
+                    "pickupLocation.isConfirmed": true // 🌟 Instantly verifies the location!
+                } 
+            },
+            { new: true }
+        );
+        
+        res.json({ message: "Location confirmed and saved!", pickupLocation: child.pickupLocation });
+    } catch (error) {
+        res.status(500).json({ message: "Server Error" });
+    }
+};
 
-module.exports = { getParentDashboard, getChildBulletin, generateAIReport };
+module.exports = { getParentDashboard, getChildBulletin, generateAIReport, updateChildLocation };

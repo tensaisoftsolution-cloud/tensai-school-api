@@ -1,13 +1,21 @@
 const mongoose = require('mongoose');
 
-// Sub-schemas for the Education Pyramid
-const divisionSchema = new mongoose.Schema({
+// 🌟 NEW: The Missing Link (Year / Niveau)
+const yearSchema = new mongoose.Schema({
   name: { type: String, required: true }, 
   classes: { type: [String], default: [] } 
 });
 
+// Sub-schemas for the Education Pyramid
+const divisionSchema = new mongoose.Schema({
+  name: { type: String, required: true }, 
+  // 🌟 REPLACED: 'classes' is now 'years'
+  years: { type: [yearSchema], default: [] } 
+});
+
 const levelSchema = new mongoose.Schema({
   name: { type: String, required: true }, 
+  fee: { type: Number, default: 0 }, // 🌟 NEW: Phase-Level Annual Fee added here!
   divisions: { type: [divisionSchema], default: [] }
 });
 
@@ -35,8 +43,9 @@ const decisionSchema = new mongoose.Schema({
 
 // Logistics & Finance Schemas
 const transportSchema = new mongoose.Schema({
-  name: { type: String, required: true }, 
-  vehicle: { type: String, default: "" }, 
+  name: { type: String, required: true }, // The Route (Chemin)
+  vehicle: { type: String, default: "" }, // Bus Plate Number
+  capacity: { type: Number, default: 30 },// 🌟 NEW: Bus Seat Capacity
   fee: { type: Number, default: 0 }       
 });
 

@@ -5,14 +5,26 @@ exports.getDashboardStats = async (req, res) => {
   try {
     // 1. Calculate Counts
     const totalSchools = await User.countDocuments({ role: "director" });
-    const totalAdmins = await User.countDocuments({ role: "admin" });
+    const totalAdmins = await User.countDocuments({ role: { $in: ["admin", "superAdmin"] } });
     const totalUsers = await User.countDocuments();
     
-    // 2. Calculate Revenue (Assuming 20,000 DA per School Subscription)
-    // You can change this formula if you have a specific 'Subscription' model later
-    const estimatedRevenue = totalSchools * 20000; 
+    // 🌟 2. THE REVENUE FIX: Calculate REAL revenue instead of hardcoded 20,000!
+    // This goes into the database, finds all schools, and sums up their actual paid amounts.
+    const revenueAgg = await User.aggregate([
+      { $match: { role: "director" } },
+      { 
+        $group: { 
+          _id: null, 
+          // Note: If you save the school's SaaS subscription payment in a different field 
+          // (like "$subscription.price" or "$planPrice"), change it right here!
+          totalRevenue: { $sum: "$paymentDetails.amountPaid" } 
+        } 
+      }
+    ]);
+    
+    const actualRevenue = revenueAgg.length > 0 ? revenueAgg[0].totalRevenue : 0;
 
-    // 3. 🌟 Fetch Recent Schools (The "Real List" you wanted)
+    // 3. Fetch Recent Schools
     const recentSchools = await User.find({ role: "director" })
       .select("name schoolName email phone status createdAt") // Get only needed fields
       .sort({ createdAt: -1 }) // Newest first
@@ -22,8 +34,8 @@ exports.getDashboardStats = async (req, res) => {
       schools: totalSchools,
       admins: totalAdmins,
       totalUsers: totalUsers,
-      revenue: estimatedRevenue,
-      recentSchools: recentSchools // 👈 Sending the list to frontend
+      revenue: actualRevenue, // 👈 Sending the REAL calculated revenue!
+      recentSchools: recentSchools
     });
 
   } catch (error) {
@@ -32,7 +44,7 @@ exports.getDashboardStats = async (req, res) => {
   }
 };
 
-// 👇 SECRETARY STATS (Kept the same, it works well)
+// 👇 SECRETARY STATS (Kept exactly the same)
 exports.getSecretaryStats = async (req, res) => {
   try {
     const schoolId = req.user.role === 'director' ? req.user._id : req.user.schoolId;

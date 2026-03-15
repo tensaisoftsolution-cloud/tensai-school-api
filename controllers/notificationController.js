@@ -7,7 +7,14 @@ const createSpecificNotification = async (req, res) => {
     if (!targetEmail || !message) return res.status(400).json({ message: "Target email and message are required." });
 
     const notification = await Notification.create({
-      title: title || "System Alert", message, type: type || "info", targetAudience: "specific", targetEmail: targetEmail, sender: req.user.name || "Super Admin", isReadBy: []
+      title: title || "System Alert", 
+      message, 
+      type: type || "info", 
+      // 🌟 THE FIX: Tag it specifically for directors!
+      targetAudience: "admin_to_director", 
+      targetEmail: targetEmail, 
+      sender: req.user.name || "Super Admin", 
+      isReadBy: []
     });
     res.status(201).json(notification);
   } catch (error) { res.status(500).json({ message: "Server Error" }); }
@@ -42,17 +49,20 @@ const getMyNotifications = async (req, res) => {
     const userEmail = req.user.email;
     const userRole = req.user.role;
     const userName = req.user.name;
-    const canSeeGlobal = ['director', 'superAdmin', 'admin'].includes(userRole);
+    const canSeeGlobal = ['director', 'superAdmin', 'admin', 'co_director'].includes(userRole);
 
     const query = {
       $and: [
-        { sender: { $ne: userName } },
-        { sender: { $ne: "Super Admin" } },
+        { sender: { $ne: userName } }, // Don't show me my own sent messages
         {
           $or: [
             { targetAudience: "specific", targetEmail: userEmail },
             { targetAudience: userRole + "s" }, 
-            ...(canSeeGlobal ? [{ targetAudience: "all" }] : [])
+            ...(canSeeGlobal ? [
+                { targetAudience: "all" },
+                // 🌟 THE SHIELD: Only Directors/Admins can query this tag!
+                { targetAudience: "admin_to_director", targetEmail: userEmail }
+            ] : [])
           ]
         }
       ]
