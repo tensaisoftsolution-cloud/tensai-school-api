@@ -119,7 +119,7 @@ const register = async (req, res) => {
                   doc.on('data', buffers.push.bind(buffers));
                   doc.on('end', async () => {
                       const pdfData = Buffer.concat(buffers);
-                      const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
+                      const getFullUrl = (p) => p ? `https://tensai-school-api.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
                       const logoUrl = getFullUrl(saas.platformLogo);
 
                       const emailHtml = `
@@ -143,7 +143,7 @@ const register = async (req, res) => {
                               </div>
                               
                               <div style="text-align: center; margin-top: 30px;">
-                                  <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 15px;">Accéder à la Plateforme</a>
+                                  <a href="https://tensai-school-api.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 15px;">Accéder à la Plateforme</a>
                               </div>
                           </div>
                           <div style="text-align: center; padding: 20px; color: #94a3b8; font-size: 12px;">

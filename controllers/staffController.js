@@ -184,7 +184,7 @@ const createStaff = async (req, res) => {
               try {
                   const schoolSettings = await Settings.findOne({ schoolId: schoolId });
                   if (schoolSettings && schoolSettings.logo) {
-                      schoolLogoUrl = `https://type-tensai-school-api-staging.onrender.com/api/${schoolSettings.logo.replace(/\\/g, '/').replace(/^\/+/, '')}`;
+                      schoolLogoUrl = `https://tensai-school-api.onrender.com/api/${schoolSettings.logo.replace(/\\/g, '/').replace(/^\/+/, '')}`;
                   }
               } catch(e) {}
               

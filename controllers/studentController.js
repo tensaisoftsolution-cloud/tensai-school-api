@@ -77,7 +77,7 @@ const generateStudentWelcomeEmail = (name, email, password, finalSchoolName, sch
             </div>
             
             <div style="text-align: center; margin-top: 30px;">
-                <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);">Access Portal Now</a>
+                <a href="https://tensai-school-api.onrender.com" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);">Access Portal Now</a>
             </div>
         </div>
     </div>
@@ -150,7 +150,7 @@ const generateParentWelcomeEmail = (name, email, password, finalSchoolName, bill
             </div>
             
             <div style="text-align: center; margin-top: 30px;">
-                <a href="https://type-tensai-school-api-staging.onrender.com" style="display: inline-block; background-color: #f59e0b; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(245, 158, 11, 0.2);">Access Parent Portal</a>
+                <a href="https://tensai-school-api.onrender.com" style="display: inline-block; background-color: #f59e0b; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(245, 158, 11, 0.2);">Access Parent Portal</a>
             </div>
         </div>
     </div>
@@ -555,7 +555,7 @@ const createStudent = async (req, res) => {
             const settings = await SchoolSettings.findOne({ schoolId }) || {};
             const directorAccount = await User.findById(schoolId); 
             
-            const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
+            const getFullUrl = (p) => p ? `https://tensai-school-api.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
             const saasLogoUrl = getFullUrl(saas.platformLogo);
             const saasName = saas.platformName || "Tensai ERP";
             const schoolLogoUrl = getFullUrl(settings.logo);
@@ -1214,7 +1214,7 @@ const notifyPayment = async (req, res) => {
     }
     const directorAccount = await User.findById(schoolId);
 
-    const getFullUrl = (p) => p ? `https://type-tensai-school-api-staging.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
+    const getFullUrl = (p) => p ? `https://tensai-school-api.onrender.com/api/${p.replace(/\\/g, "/")}` : '';
     const schoolLogoUrl = getFullUrl(settings?.logo);
     const schoolName = settings?.schoolName || (directorAccount ? directorAccount.schoolName : "") || req.user.schoolName || "Tensai School ERP";
 
