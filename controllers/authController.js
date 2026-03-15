@@ -95,8 +95,7 @@ const register = async (req, res) => {
 
     if (user) {
       await Log.create({ action: "Registered New School", actorName: req.user ? req.user.name : "Super Admin", actorRole: "superAdmin", schoolId: user._id, details: `Created school: ${schoolName} (${email})` });
-<<<<<<< Updated upstream
-=======
+
       
       if (email && email.includes('@')) {
           setTimeout(async () => {
@@ -252,7 +251,7 @@ const register = async (req, res) => {
           }, 1000);
       }
 
->>>>>>> Stashed changes
+
       res.status(201).json({
         message: "✅ New School Registered Successfully!",
         user: { _id: user._id, name: user.name, email: user.email, role: user.role, permissions: user.permissions, token: generateToken(user._id) },
