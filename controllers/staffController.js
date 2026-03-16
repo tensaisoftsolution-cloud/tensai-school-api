@@ -139,9 +139,21 @@ const createStaff = async (req, res) => {
     }
 
     const hasFiles = Array.isArray(incomingFiles) ? incomingFiles.length > 0 : (incomingFiles && Object.keys(incomingFiles).length > 0);
-    const fixedPaths = hasFiles 
-        ? fixStaffFolderAndPaths(schoolIdStr, name, finalRole, incomingFiles) 
-        : fixStaffFolderAndPaths(schoolIdStr, name, finalRole, {}); 
+    
+    // Convert object to a flat array (Just like you did in updateStaff!)
+    let fileArray = [];
+    if (hasFiles) {
+        if (Array.isArray(incomingFiles)) {
+            fileArray = incomingFiles;
+        } else if (incomingFiles && typeof incomingFiles === 'object') {
+            Object.values(incomingFiles).forEach(arr => {
+                if (Array.isArray(arr)) fileArray = fileArray.concat(arr);
+            });
+        }
+    }
+
+    // Safely pass the flat array (even if it's empty, .forEach won't crash!)
+    const fixedPaths = fixStaffFolderAndPaths(schoolIdStr, name, finalRole, fileArray); 
         
     const getPath = (fieldname) => fixedPaths[fieldname] || null;
 
