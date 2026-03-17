@@ -77,7 +77,7 @@ const generateStudentWelcomeEmail = (name, email, password, finalSchoolName, sch
             </div>
             
             <div style="text-align: center; margin-top: 30px;">
-                <a href="https://tensai-school-api.onrender.com" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);">Access Portal Now</a>
+                <a href="https://tensai-school.com" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(79, 70, 229, 0.2);">Access Portal Now</a>
             </div>
         </div>
     </div>
@@ -150,7 +150,7 @@ const generateParentWelcomeEmail = (name, email, password, finalSchoolName, bill
             </div>
             
             <div style="text-align: center; margin-top: 30px;">
-                <a href="https://tensai-school-api.onrender.com" style="display: inline-block; background-color: #f59e0b; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(245, 158, 11, 0.2);">Access Parent Portal</a>
+                <a href="https://tensai-school.com" style="display: inline-block; background-color: #f59e0b; color: #ffffff; text-decoration: none; font-weight: bold; padding: 14px 30px; border-radius: 8px; font-size: 15px; box-shadow: 0 4px 6px rgba(245, 158, 11, 0.2);">Access Parent Portal</a>
             </div>
         </div>
     </div>

@@ -95,7 +95,7 @@ const createSchool = async (req, res) => {
                                 <p style="margin: 0; color: #1e3a8a; font-size: 14px;">📄 <strong>Facture d'Abonnement :</strong> Veuillez trouver en pièce jointe la facture officielle de votre souscription au format PDF.</p>
                             </div>
                             <div style="text-align: center; margin-top: 30px;">
-                                <a href="https://tensai-school-api.onrender.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 15px;">Accéder à la Plateforme</a>
+                                <a href="https://tensai-school.com" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 14px 35px; border-radius: 8px; font-weight: bold; font-size: 15px;">Accéder à la Plateforme</a>
                             </div>
                         </div>
                         <div style="text-align: center; padding: 20px; color: #94a3b8; font-size: 12px;">
