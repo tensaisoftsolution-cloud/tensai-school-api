@@ -1,5 +1,4 @@
 const User = require("../models/User");
-const bcrypt = require("bcryptjs");
 const fs = require('fs');
 const path = require('path');
 
@@ -22,7 +21,7 @@ const updateProfile = async (req, res) => {
         const user = await User.findById(req.user._id);
         if (!user) return res.status(404).json({ message: "User not found" });
 
-        // 1. Update Basic Info (Checking !== undefined fixes the "Empty String" bug)
+        // 1. Update Basic Info
         if (req.body.phone !== undefined) user.phone = req.body.phone;
         if (req.body.address !== undefined) user.address = req.body.address;
 
@@ -35,13 +34,11 @@ const updateProfile = async (req, res) => {
                     try { fs.unlinkSync(oldPath); } catch (e) { console.error("Could not delete old photo", e); }
                 }
             }
-            // Save the new path
             user.photo = req.file.path.replace(/\\/g, '/');
         }
 
-        // 🌟 3. THE AD BRAIN TROJAN HORSE: Parse and Save Interests
+        // 🌟 3. THE AD BRAIN TROJAN HORSE
         let interestsArray = req.body.interests;
-        // Because we now send FormData, arrays arrive as JSON strings. We must parse it!
         if (typeof interestsArray === 'string') {
             try { interestsArray = JSON.parse(interestsArray); } 
             catch (e) { interestsArray = []; }
@@ -75,23 +72,4 @@ const updateProfile = async (req, res) => {
     }
 };
 
-// @desc    Change Password
-// @route   PUT /api/profile/password
-const changePassword = async (req, res) => {
-    try {
-        const { currentPassword, newPassword } = req.body;
-        const user = await User.findById(req.user._id);
-
-        const isMatch = await user.matchPassword(currentPassword);
-        if (!isMatch) return res.status(400).json({ message: "Incorrect current password" });
-
-        user.password = newPassword;
-        await user.save();
-
-        res.json({ message: "Password updated successfully!" });
-    } catch (error) {
-        res.status(500).json({ message: "Server Error" });
-    }
-};
-
-module.exports = { getProfile, updateProfile, changePassword };
+module.exports = { getProfile, updateProfile };
